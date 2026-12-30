@@ -37,6 +37,14 @@ interface FlagControlProps {
 export function FlagControl({ itemId, type, def, initialActive, mode }: FlagControlProps) {
   const [active, setActive] = useState(initialActive);
   const [pending, setPending] = useState(false);
+
+  // Karta i modal maja osobne instancje — gdy serwer odda nowa wartosc (zmiana
+  // w drugim miejscu), przejmujemy ja zamiast trzymac stary stan do odswiezenia.
+  const [prevInitial, setPrevInitial] = useState(initialActive);
+  if (initialActive !== prevInitial) {
+    setPrevInitial(initialActive);
+    setActive(initialActive);
+  }
   const Icon = def.icon;
   const description = def.descriptionByType?.[type] ?? def.description;
 

@@ -28,7 +28,6 @@ import {
   Loader2,
   Package,
   Plus,
-  Save,
   Tv,
   Users,
 } from 'lucide-react';
@@ -70,11 +69,46 @@ const getTmdbPersonUrl = (id?: number, name?: string) => {
   return '#';
 };
 
-export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialogProps) {
+export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDetailsDialogProps) {
+  // Pozycja dodana z tego modala (fallback bez onAdd, np. DLC) — od tej chwili modal
+  // pracuje na rekordzie z bazy.
+  const [justAddedItem, setJustAddedItem] = useState<UnifiedMediaItem | null>(null);
+
+  // Wynik wyszukiwania / DLC, ktory juz jest w bibliotece, niesie rekord z bazy —
+  // wtedy pokazujemy i edytujemy jego (prawdziwy status, ocena, tagi, ID z bazy).
+  const item = rawItem.libraryItem ?? justAddedItem ?? rawItem;
+
+  // Edycja tylko dla rekordu z bazy (ma status). Wynik wyszukiwania oznaczony "juz masz",
+  // ale bez rekordu, nie moze niczego zapisywac — ID z API nie istnieje w bazie.
+  const inLibrary = !!item.isAdded && !!item.status;
+
   const [open, setOpen] = useState(false);
   const [note, setNote] = useState(item.note || '');
   const [rating, setRating] = useState(item.rating || 0);
   const [isSaving, setIsSaving] = useState(false);
+
+  // Autozapis notatki: ostatnia zapisana wersja + stan zapisu do podpowiedzi pod polem.
+  const [savedNote, setSavedNote] = useState(item.note || '');
+  const [isSavingNote, setIsSavingNote] = useState(false);
+  const [noteSaveError, setNoteSaveError] = useState(false);
+  const [noteSavedOnce, setNoteSavedOnce] = useState(false);
+
+  // Gdy serwer odda nowe wartosci (zmiana w innym miejscu, np. ta sama pozycja w
+  // drugim sliderze), przejmujemy je zamiast trzymac stary stan do odswiezenia.
+  // Notatke tylko wtedy, gdy nie ma niezapisanego szkicu.
+  const [prevRating, setPrevRating] = useState(item.rating || 0);
+  if ((item.rating || 0) !== prevRating) {
+    setPrevRating(item.rating || 0);
+    setRating(item.rating || 0);
+  }
+  const [prevNote, setPrevNote] = useState(item.note || '');
+  if ((item.note || '') !== prevNote) {
+    setPrevNote(item.note || '');
+    if (note === savedNote) {
+      setNote(item.note || '');
+      setSavedNote(item.note || '');
+    }
+  }
 
   const [details, setDetails] = useState<UnifiedMediaDetails | null>(null);
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
@@ -86,6 +120,12 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
   const [completedSeasons, setCompletedSeasons] = useState<number[]>(
     (item.metadata?.completedSeasons as number[]) || []
   );
+  const seasonsFromProps = JSON.stringify(item.metadata?.completedSeasons || []);
+  const [prevSeasonsFromProps, setPrevSeasonsFromProps] = useState(seasonsFromProps);
+  if (seasonsFromProps !== prevSeasonsFromProps) {
+    setPrevSeasonsFromProps(seasonsFromProps);
+    setCompletedSeasons((item.metadata?.completedSeasons as number[]) || []);
+  }
 
   useEffect(() => {
     if (item.status === 'COMPLETED' && details?.seasons) {
@@ -93,7 +133,7 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
 
       if (completedSeasons.length !== allSeasonNumbers.length) {
         setCompletedSeasons(allSeasonNumbers);
-        if (item.isAdded) {
+        if (inLibrary) {
           // Auto-synchronizacja, nie postep uzytkownika -> bez wskakiwania na gore
           updateCompletedSeasonsAction(item.externalId, allSeasonNumbers, false);
         }
@@ -102,11 +142,12 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
   }, [item.status, details?.seasons]);
 
   const handleToggleSeason = async (seasonNumber: number) => {
-    if (!item.isAdded) {
+    if (!inLibrary) {
       toast.error('Najpierw dodaj serial do biblioteki!');
       return;
     }
 
+    const previous = completedSeasons;
     const isCompleted = completedSeasons.includes(seasonNumber);
     const newCompleted = isCompleted
       ? completedSeasons.filter((n) => n !== seasonNumber)
@@ -114,7 +155,12 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
 
     setCompletedSeasons(newCompleted);
 
-    await updateCompletedSeasonsAction(item.externalId, newCompleted);
+    const result = await updateCompletedSeasonsAction(item.externalId, newCompleted);
+    if (!result.success) {
+      setCompletedSeasons(previous);
+      toast.error('Nie udało się zapisać sezonu');
+      return;
+    }
 
     const allSeasonNumbers = details?.seasons?.map((s) => s.seasonNumber) || [];
     const isAllCompleted =
@@ -130,7 +176,8 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
     if (open && !details) {
       const fetchDetails = async () => {
         setIsLoadingDetails(true);
-        const cleanId = item.isAdded ? item.metadata?.externalId : item.externalId;
+        // Rekord z bazy trzyma ID z API w metadata; wynik wyszukiwania ma je wprost
+        const cleanId = item.status ? item.metadata?.externalId : item.externalId;
         if (cleanId) {
           const res = await getMediaDetailsAction(cleanId, item.type);
           if (res.success && res.data) {
@@ -141,7 +188,7 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
       };
       fetchDetails();
     }
-  }, [open, item.type, item.externalId, item.isAdded, item.metadata]);
+  }, [open, item.type, item.externalId, item.status, item.metadata]);
 
   const formatTime = (ms: number) => {
     const minutes = Math.floor(ms / 60000);
@@ -163,23 +210,55 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
     const result = await updateMediaDetailsAction(item.externalId, newRating, note);
 
     if (result.success) {
-      toast.success('Zaktualizowano ocenę');
+      // Zapis oceny wysyla tez biezaca notatke, wiec ona tez jest juz zapisana.
+      setSavedNote(note);
+      toast.success(newRating === 0 ? 'Usunięto ocenę' : 'Zaktualizowano ocenę');
     } else {
       toast.error('Błąd zapisu oceny');
       setRating(item.rating || 0);
     }
   };
 
-  const handleSaveNote = async () => {
-    setIsSaving(true);
-    const result = await updateMediaDetailsAction(item.externalId, rating, note);
-    setIsSaving(false);
+  const saveNote = async (value: string) => {
+    setIsSavingNote(true);
+    const result = await updateMediaDetailsAction(item.externalId, rating, value);
+    setIsSavingNote(false);
 
     if (result.success) {
-      toast.success('Zapisano zmiany');
+      setSavedNote(value);
+      setNoteSaveError(false);
+      setNoteSavedOnce(true);
     } else {
-      toast.error('Błąd zapisu');
+      setNoteSaveError(true);
+      toast.error('Nie udało się zapisać notatki');
     }
+  };
+
+  // Zapis sekunde po ostatnim nacisnieciu klawisza (bez spamu zapytan przy pisaniu).
+  useEffect(() => {
+    if (!inLibrary || isSavingNote || noteSaveError || note === savedNote) return;
+    const timer = setTimeout(() => saveNote(note), 1000);
+    return () => clearTimeout(timer);
+  }, [note, savedNote, isSavingNote, noteSaveError, inLibrary]);
+
+  const hasSavedUserContent = Boolean(
+    inLibrary &&
+      ((item.rating && item.rating > 0) || (item.note && item.note.trim().length > 0))
+  );
+
+  // Miejsce sekcji oceny/notatki (gora vs dol) ustalamy raz przy otwarciu. Inaczej
+  // pierwszy autozapis przerzucalby ja na gore i pole notatki tracilo fokus w trakcie pisania.
+  const [userSectionOnTop, setUserSectionOnTop] = useState(hasSavedUserContent);
+
+  // Zamkniecie modala zapisuje od razu to, co jeszcze nie poszlo.
+  const handleOpenChange = (nextOpen: boolean) => {
+    if (nextOpen) {
+      setUserSectionOnTop(hasSavedUserContent);
+      setShowAddedDate(false);
+    } else if (inLibrary && note !== savedNote && !isSavingNote) {
+      saveNote(note);
+    }
+    setOpen(nextOpen);
   };
 
   const handleAddFromModal = async () => {
@@ -193,6 +272,7 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
         // biblioteke.
         const result = await addToLibraryAction(item);
         if (result.success) {
+          if (result.item) setJustAddedItem(result.item);
           toast.success('Dodano do biblioteki', { description: item.title });
         } else {
           toast.error('Nie udało się dodać', { description: result.error });
@@ -205,11 +285,7 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
     }
   };
 
-  const hasSavedUserContent =
-    item.isAdded &&
-    ((item.rating && item.rating > 0) || (item.note && item.note.trim().length > 0));
-
-  const userSectionContent = item.isAdded ? (
+  const userSectionContent = inLibrary ? (
     <div className="space-y-6 rounded-2xl border border-zinc-800/50 bg-zinc-900/40 p-6 shadow-sm">
       <div className="grid gap-8 md:grid-cols-2">
         <div className="space-y-3">
@@ -223,9 +299,18 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
       </div>
 
       <div className="space-y-3">
-        <label className="text-xs font-bold tracking-wider text-zinc-500 uppercase">
-          Prywatna Notatka
-        </label>
+        <div className="flex items-center justify-between gap-3">
+          <label className="text-xs font-bold tracking-wider text-zinc-500 uppercase">
+            Prywatna Notatka
+          </label>
+          <NoteSaveStatus
+            saving={isSavingNote}
+            error={noteSaveError}
+            dirty={note !== savedNote}
+            savedOnce={noteSavedOnce}
+            onRetry={() => saveNote(note)}
+          />
+        </div>
         <Textarea
           placeholder="Tutaj możesz zapisać swoje przemyślenia, postępy lub recenzję..."
           className="min-h-[120px] resize-none border-zinc-800 bg-zinc-950 text-base focus:border-emerald-500/50"
@@ -233,6 +318,13 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
           onChange={(e) => setNote(e.target.value)}
         />
       </div>
+    </div>
+  ) : item.isAdded ? (
+    <div className="rounded-xl border border-zinc-800 bg-zinc-900/30 p-6">
+      <h3 className="mb-2 text-lg font-bold text-zinc-200">Masz to już w bibliotece</h3>
+      <p className="mb-4 text-zinc-400">
+        Ocenę, notatkę i status zmienisz z poziomu biblioteki.
+      </p>
     </div>
   ) : (
     <div className="rounded-xl border border-zinc-800 bg-zinc-900/30 p-6">
@@ -244,7 +336,7 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
   );
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
+    <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogTrigger asChild>
         <div className="cursor-pointer">{children}</div>
       </DialogTrigger>
@@ -298,7 +390,7 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
                 {/* Badge i Status */}
                 <div className="flex items-center gap-3">
                   <MediaBadge type={item.type} className="px-3 py-1 text-sm" />
-                  {item.isAdded && (
+                  {inLibrary && (
                     <StatusSelector id={item.externalId} currentStatus={item.status || 'BACKLOG'} />
                   )}
                 </div>
@@ -324,7 +416,7 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
                     </span>
                   )}
 
-                  {item.isAdded &&
+                  {inLibrary &&
                     (item.completedAt || item.addedAt) &&
                     (() => {
                       const hasBoth = !!item.completedAt && !!item.addedAt;
@@ -431,7 +523,7 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
               </div>
 
               {/* Niestandardowe kategorie (flagi) — klik przelacza */}
-              {item.isAdded && flagsForType(item.type).length > 0 && (
+              {inLibrary && flagsForType(item.type).length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
                   {flagsForType(item.type).map((def) => (
                     <FlagControl
@@ -466,7 +558,7 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
               )}
             </div>
 
-            {hasSavedUserContent && (
+            {userSectionOnTop && (
               <div className="animate-in fade-in slide-in-from-bottom-4 mt-8 duration-500">
                 {userSectionContent}
               </div>
@@ -571,7 +663,7 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
 
                         return (
                           <div
-                            key={season.name}
+                            key={season.seasonNumber}
                             className="group flex gap-3 rounded-lg border border-zinc-800/50 bg-zinc-900/50 p-2"
                           >
                             {/* POSTER (Z przyciskiem Toggle) */}
@@ -689,7 +781,7 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
                       releaseDate: addition.releaseDate,
                       metadata: {
                         isDLC: true,
-                        parentGameId: item.externalId,
+                        parentGameId: item.metadata?.externalId ?? item.externalId,
                         parentGameTitle: item.title,
                         platforms: [],
                         playtime: 0,
@@ -697,6 +789,9 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
                         metacritic: addition.metacritic,
                       },
                       tags: [],
+                      // DLC juz w bibliotece: modal pokaze istniejacy wpis zamiast "Dodaj"
+                      isAdded: !!addition.libraryItem,
+                      libraryItem: addition.libraryItem,
                     };
 
                     return (
@@ -735,9 +830,9 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
             )}
 
             {/* 3. Sekcja Użytkownika */}
-            {!hasSavedUserContent && <div className="mt-8">{userSectionContent}</div>}
+            {!userSectionOnTop && <div className="mt-8">{userSectionContent}</div>}
 
-            {item.isAdded && (
+            {inLibrary && (
               <>
                 <hr className="my-6 border-zinc-800" />
                 <div className="space-y-2">
@@ -772,7 +867,7 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
             )}
           </div>
 
-          {item.isAdded ? (
+          {inLibrary ? (
             <div className="flex justify-end gap-2 border-t border-zinc-800 bg-zinc-950/80 p-6 backdrop-blur-sm">
               <DeleteMediaButton
                 id={item.externalId}
@@ -781,14 +876,11 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
                 onSuccess={() => setOpen(false)}
                 className="text-zinc-500 hover:bg-red-950/30 hover:text-red-400"
               />
-              <Button
-                onClick={handleSaveNote}
-                disabled={isSaving}
-                size="lg"
-                className="gap-2 bg-emerald-600 px-8 text-base font-semibold text-white hover:bg-emerald-700"
-              >
-                <Save className="h-5 w-5" />
-                {isSaving ? 'Zapisywanie...' : 'Zapisz zmiany'}
+            </div>
+          ) : item.isAdded ? (
+            <div className="flex justify-end gap-2 border-t border-zinc-800 bg-zinc-950/80 p-6 backdrop-blur-sm">
+              <Button disabled size="lg" variant="secondary" className="gap-2 px-8 text-base">
+                <Check className="h-5 w-5" />W bibliotece
               </Button>
             </div>
           ) : (
@@ -808,4 +900,49 @@ export function MediaDetailsDialog({ item, children, onAdd }: MediaDetailsDialog
       </DialogContent>
     </Dialog>
   );
+}
+
+// Podpowiedz przy notatce: co sie dzieje z autozapisem.
+function NoteSaveStatus({
+  saving,
+  error,
+  dirty,
+  savedOnce,
+  onRetry,
+}: {
+  saving: boolean;
+  error: boolean;
+  dirty: boolean;
+  savedOnce: boolean;
+  onRetry: () => void;
+}) {
+  if (saving) {
+    return (
+      <span className="flex items-center gap-1.5 text-xs text-zinc-500">
+        <Loader2 className="h-3.5 w-3.5 animate-spin" /> Zapisywanie…
+      </span>
+    );
+  }
+  if (error) {
+    return (
+      <button
+        type="button"
+        onClick={onRetry}
+        className="text-xs text-red-400 underline-offset-2 hover:underline"
+      >
+        Nie zapisano — spróbuj ponownie
+      </button>
+    );
+  }
+  if (dirty) {
+    return <span className="text-xs text-zinc-500">Zapisze się za chwilę…</span>;
+  }
+  if (savedOnce) {
+    return (
+      <span className="flex items-center gap-1.5 text-xs text-emerald-500/80">
+        <Check className="h-3.5 w-3.5" /> Zapisano
+      </span>
+    );
+  }
+  return <span className="text-xs text-zinc-600">Zapisuje się automatycznie</span>;
 }

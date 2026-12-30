@@ -6,8 +6,6 @@ import {
   Gamepad2,
   Heart,
   LayoutGrid,
-  Settings,
-  Tags,
   Tv,
 } from 'lucide-react';
 
@@ -54,21 +52,6 @@ export const navItems = [
         title: 'Statystyki',
         href: '/stats',
         icon: BarChart3,
-      },
-    ],
-  },
-  {
-    title: 'Inne',
-    items: [
-      {
-        title: 'Kategorie / Tagi',
-        href: '/tags',
-        icon: Tags,
-      },
-      {
-        title: 'Ustawienia',
-        href: '/settings',
-        icon: Settings,
       },
     ],
   },

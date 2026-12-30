@@ -1,5 +1,7 @@
 import { MediaItem, Tag } from '@prisma/client';
 
+import { yearMonthInAppZone } from '@/core/dates';
+
 type DbItem = MediaItem & { tags?: Tag[] };
 
 export interface MiniItem {
@@ -84,7 +86,10 @@ export function computeLibraryStats(items: DbItem[], currentYear: number): Libra
     totalBookPages += pages;
 
     const isCompleted = item.status === 'COMPLETED';
-    const completedInYear = isCompleted && item.completedAt?.getFullYear() === currentYear;
+    const completedInYear =
+      isCompleted &&
+      !!item.completedAt &&
+      yearMonthInAppZone(item.completedAt).year === currentYear;
 
     if (isCompleted) completedTotal += 1;
     if (completedInYear) {

@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef } from 'react';
+import { useId, useRef } from 'react';
 
 import {
   closestCenter,
@@ -39,6 +39,10 @@ export function SortableMediaGrid({ items, className, onReorder }: SortableMedia
   // Po upuszczeniu przegladarka wysyla "click" — tlumimy go, zeby nie otwierac modala.
   const suppressClick = useRef(false);
 
+  // Stale id dla dnd-kit (aria-describedby) — bez tego licznik daje inne id na
+  // serwerze i w przegladarce, co konczy sie bledem hydratacji.
+  const dndId = useId();
+
   const sensors = useSensors(
     // Mysz: przeciaganie dopiero po przesunieciu o 8 px, wiec zwykly klik otwiera modal.
     useSensor(MouseSensor, { activationConstraint: { distance: 8 } }),
@@ -68,6 +72,7 @@ export function SortableMediaGrid({ items, className, onReorder }: SortableMedia
 
   return (
     <DndContext
+      id={dndId}
       sensors={sensors}
       collisionDetection={closestCenter}
       onDragStart={() => {

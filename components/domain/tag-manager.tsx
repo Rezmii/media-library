@@ -25,21 +25,27 @@ export function TagManager({ itemId, initialTags }: TagManagerProps) {
     const newTag = inputValue.trim();
 
     if (!tags.includes(newTag)) {
-      setTags([...tags, newTag]);
+      setTags((prev) => [...prev, newTag]);
       setInputValue('');
       setInputVisible(false);
 
       const result = await addTagAction(itemId, newTag);
       if (!result.success) {
         toast.error('Błąd dodawania tagu');
-        setTags(initialTags);
+        // Cofamy tylko ten tag — inne zmiany z tej sesji zostaja
+        setTags((prev) => prev.filter((t) => t !== newTag));
       }
     }
   };
 
   const handleRemoveTag = async (tagToRemove: string) => {
-    setTags(tags.filter((t) => t !== tagToRemove));
-    await removeTagAction(itemId, tagToRemove);
+    setTags((prev) => prev.filter((t) => t !== tagToRemove));
+
+    const result = await removeTagAction(itemId, tagToRemove);
+    if (!result.success) {
+      toast.error('Nie udało się usunąć tagu');
+      setTags((prev) => (prev.includes(tagToRemove) ? prev : [...prev, tagToRemove]));
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {

@@ -25,7 +25,12 @@ export function StarRating({ value, onChange, readOnly = false }: StarRatingProp
             key={star}
             type="button"
             disabled={readOnly}
-            onClick={() => onChange(star)}
+            // Klik w aktualna ocene ja usuwa (0 = brak oceny)
+            onClick={() => {
+              setHoverValue(null);
+              onChange(star === value ? 0 : star);
+            }}
+            title={star === value ? 'Kliknij, aby usunąć ocenę' : `Oceń na ${star}/5`}
             onMouseEnter={() => !readOnly && setHoverValue(star)}
             onMouseLeave={() => !readOnly && setHoverValue(null)}
             className={cn(

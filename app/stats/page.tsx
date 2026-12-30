@@ -12,6 +12,7 @@ import {
   Trophy,
 } from 'lucide-react';
 
+import { yearMonthInAppZone } from '@/core/dates';
 import {
   computeLibraryStats,
   MONTH_LABELS,
@@ -24,13 +25,13 @@ import { cn } from '@/lib/utils';
 
 import { DashboardHeader } from '@/components/domain/dashboard-header';
 
-// Kolory pasków per typ/status (spójne z resztą UI)
+// Kolory pasków per typ (jak MediaBadge) i per status (jak StatusSelector)
 const TYPE_BAR: Record<string, string> = {
-  GAME: 'bg-violet-500',
-  MOVIE: 'bg-sky-500',
-  SERIES: 'bg-amber-500',
-  BOOK: 'bg-emerald-500',
-  ALBUM: 'bg-pink-500',
+  GAME: 'bg-emerald-500',
+  MOVIE: 'bg-blue-500',
+  SERIES: 'bg-indigo-500',
+  BOOK: 'bg-amber-500',
+  ALBUM: 'bg-rose-500',
 };
 
 const STATUS_BAR: Record<string, string> = {
@@ -133,7 +134,7 @@ function CoverThumb({
 
 export default async function StatsPage() {
   const items = await mediaRepository.getAll();
-  const year = new Date().getFullYear();
+  const year = yearMonthInAppZone(new Date()).year;
   const stats = computeLibraryStats(items, year);
 
   const maxType = Math.max(1, ...stats.perType.map((t) => t.count));
@@ -148,9 +149,7 @@ export default async function StatsPage() {
 
   const diaryYears: { year: number; total: number; months: { month: number; items: typeof completed }[] }[] = [];
   for (const it of completed) {
-    const d = it.completedAt!;
-    const y = d.getFullYear();
-    const mo = d.getMonth();
+    const { year: y, month: mo } = yearMonthInAppZone(it.completedAt!);
     let yg = diaryYears.find((g) => g.year === y);
     if (!yg) {
       yg = { year: y, total: 0, months: [] };

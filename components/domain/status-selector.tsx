@@ -22,8 +22,17 @@ interface StatusSelectorProps {
   currentStatus: Status;
 }
 
-export function StatusSelector({ id, currentStatus }: StatusSelectorProps) {
+export function StatusSelector({ id, currentStatus: statusFromProps }: StatusSelectorProps) {
   const [isUpdating, setIsUpdating] = useState(false);
+
+  // Lokalna kopia statusu: po udanej zmianie pokazujemy nowy od razu, nawet gdy
+  // rodzic trzyma starszy snapshot (np. wynik wyszukiwania). Nowa wartosc z serwera wygrywa.
+  const [currentStatus, setCurrentStatus] = useState(statusFromProps);
+  const [prevStatusFromProps, setPrevStatusFromProps] = useState(statusFromProps);
+  if (statusFromProps !== prevStatusFromProps) {
+    setPrevStatusFromProps(statusFromProps);
+    setCurrentStatus(statusFromProps);
+  }
 
   const statusConfig: Record<Status, { label: string; icon: any; color: string }> = {
     BACKLOG: { label: 'Do zrobienia', icon: Circle, color: 'text-zinc-400' },
@@ -40,6 +49,7 @@ export function StatusSelector({ id, currentStatus }: StatusSelectorProps) {
     setIsUpdating(false);
 
     if (result.success) {
+      setCurrentStatus(newStatus);
       toast.success('Zmieniono status', {
         description: `Nowy status: ${statusConfig[newStatus].label}`,
       });

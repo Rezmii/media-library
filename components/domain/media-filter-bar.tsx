@@ -613,7 +613,7 @@ export function MediaFilterBar({
             onClick={() => onTagsChange([])}
             className="h-8 px-2 text-xs text-zinc-500 hover:text-zinc-300"
           >
-            Resetuj wszystko
+            Wyczyść tagi
           </Button>
         </div>
       )}

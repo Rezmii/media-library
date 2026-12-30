@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { AnimatePresence, motion } from 'framer-motion';
 import Fuse from 'fuse.js';
@@ -113,10 +113,26 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
   };
 
   // Wlaczenie "Ulubione" automatycznie przelacza sort na losowy (jak dawniej);
-  // wylaczenie wraca do daty.
+  // wylaczenie przywraca sort sprzed wlaczenia (o ile w miedzyczasie nie zmieniono
+  // go recznie).
+  const sortBeforeFavorites = useRef<SortKey | null>(null);
   const handleFavoritesChange = (show: boolean) => {
     setShowFavoritesOnly(show);
-    setSortKey(show ? 'random' : 'date');
+    if (show) {
+      sortBeforeFavorites.current = sortKey;
+      setSortKey('random');
+    } else {
+      if (sortKey === 'random' && sortBeforeFavorites.current) {
+        setSortKey(sortBeforeFavorites.current);
+      }
+      sortBeforeFavorites.current = null;
+    }
+  };
+
+  // Zmiana klucza sortu ustawia naturalny kierunek: tytul A→Z, reszta malejaco.
+  const handleSortKeyChange = (key: SortKey) => {
+    setSortKey(key);
+    setSortDir(key === 'title' ? 'asc' : 'desc');
   };
 
   // Opcja sortu "Długość" ma sens tylko gdy w widoku są gry z playtime.
@@ -232,6 +248,11 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
     searchQuery.trim() === '' &&
     filteredItems.length > 1;
 
+  // Losowa kolejnosc powstaje dopiero po mount (patrz randomOrder). Do tego czasu nie
+  // pokazujemy siatki, zeby nie mignela kolejnosc "po dacie" i nie przeskoczyla.
+  const randomPending =
+    sortKey === 'random' && items.length > 0 && Object.keys(randomOrder).length === 0;
+
   const gridClassName =
     'grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5';
 
@@ -251,7 +272,7 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
             selectedStatuses={selectedStatuses}
             onStatusesChange={setSelectedStatuses}
             sortKey={sortKey}
-            onSortKeyChange={setSortKey}
+            onSortKeyChange={handleSortKeyChange}
             sortDir={sortDir}
             onSortDirChange={setSortDir}
             lengthSortAvailable={lengthSortAvailable}
@@ -271,7 +292,7 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
 
       {/* Pusty stan dla filtrów */}
       <AnimatePresence mode="wait">
-        {filteredItems.length === 0 && items.length > 0 ? (
+        {randomPending ? null : filteredItems.length === 0 && items.length > 0 ? (
           <motion.div
             key="no-results"
             initial={{ opacity: 0, y: 10 }}

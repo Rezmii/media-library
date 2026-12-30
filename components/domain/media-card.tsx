@@ -34,6 +34,14 @@ const RATING_BADGE_WIDTH = 38;
 export function MediaCard({ item, onAdd, isAdded = false }: MediaCardProps) {
   const [isFavorite, setIsFavorite] = useState(item.isFavorite || false);
 
+  // Ta sama pozycja moze byc na ekranie w kilku miejscach — przejmujemy wartosc
+  // z serwera, gdy zmieni sie po akcji wykonanej gdzie indziej.
+  const [prevFavorite, setPrevFavorite] = useState(item.isFavorite || false);
+  if ((item.isFavorite || false) !== prevFavorite) {
+    setPrevFavorite(item.isFavorite || false);
+    setIsFavorite(item.isFavorite || false);
+  }
+
   // Czy ocena mieści się w wierszu z tytułem, czy musi spaść do wiersza subtitle.
   // Default 'subtitle' = bezpieczne (nie szarpie się przy pierwszym renderze, jeśli ocena jest długa).
   const [ratingPlacement, setRatingPlacement] = useState<'title' | 'subtitle'>('subtitle');
@@ -193,7 +201,9 @@ export function MediaCard({ item, onAdd, isAdded = false }: MediaCardProps) {
                   'flex h-8 w-8 items-center justify-center rounded-full border bg-black/60 shadow-sm backdrop-blur-md transition-all hover:scale-110',
                   isFavorite
                     ? 'border-red-500/50 text-red-500'
-                    : 'border-white/10 text-zinc-400 opacity-0 group-hover:opacity-100 hover:border-red-500/30 hover:text-red-400'
+                    : // Na ekranach dotykowych (brak hover) serduszko widoczne zawsze — inaczej
+                      // nie da sie dodac do ulubionych (w modalu nie ma tej opcji).
+                      'border-white/10 text-zinc-400 opacity-0 group-hover:opacity-100 hover:border-red-500/30 hover:text-red-400 [@media(hover:none)]:opacity-100'
                 )}
               >
                 <Heart className={cn('h-4 w-4', isFavorite && 'fill-current')} />

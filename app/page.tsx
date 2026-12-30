@@ -6,9 +6,10 @@ import { ArrowRight, LayoutGrid } from 'lucide-react';
 import { mapDatabaseItemToUnified } from '@/core/mappers/media-mapper';
 
 import { mediaRepository } from '@/lib/db/media-repository';
-import { cn } from '@/lib/utils';
+import { pluralPl } from '@/lib/utils';
 
 import { DashboardHeader } from '@/components/domain/dashboard-header';
+import { InProgressShelf } from '@/components/domain/in-progress-shelf';
 import { RecentMediaSlider } from '@/components/domain/recent-media-slider';
 import { Separator } from '@/components/ui/separator';
 
@@ -19,11 +20,12 @@ export default async function Dashboard() {
   // Slider pokazuje 5 na raz, ale trzymamy do 20 ostatnich do podgladu wstecz.
   const latestItems = items.slice(0, 20);
 
+  // Kolejnosc jak w bibliotece (po aktywnosci), wiec swiezo ruszone sa pierwsze.
+  const inProgressItems = items.filter((i) => i.status === 'IN_PROGRESS');
+
   const categories = navItems
     .flatMap((group) => group.items)
-    .filter(
-      (item) => item.href !== '/' && item.href !== '/settings' && item.href !== '/stats'
-    );
+    .filter((item) => item.href !== '/' && item.href !== '/stats');
 
   return (
     <div className="animate-in fade-in space-y-12 duration-500">
@@ -42,18 +44,9 @@ export default async function Dashboard() {
       <section className="space-y-6">
         <h3 className="text-xl font-bold text-zinc-200">Przeglądaj kategorie</h3>
 
-        {/* ZMIANA 4: Grid dla kategorii
-            - SM/LG: 2 lub 3 kolumny (zeby pomiescic 6 elementow włącznie z tagami)
-            - XL: 5 kolumn (tylko główne kategorie)
-        */}
-        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+        <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           {categories.map((category) => {
             const Icon = category.icon;
-
-            // Sprawdzamy czy to kategoria "Tagi" (po href lub tytule)
-            // Zakładam, że masz link do tagów w navItems, np. /tags lub href zawiera 'tags'
-            const isTagsCategory =
-              category.href.includes('tags') || category.title.toLowerCase() === 'tagi';
 
             let count = 0;
             if (category.href.includes('games'))
@@ -73,11 +66,7 @@ export default async function Dashboard() {
               <Link
                 key={category.href}
                 href={category.href}
-                // ZMIANA 5: Ukrywamy "Tagi" na ekranach XL (xl:hidden)
-                className={cn(
-                  'group relative overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 transition-all hover:scale-[1.02] hover:border-zinc-700 hover:bg-zinc-900 hover:shadow-xl',
-                  isTagsCategory && 'xl:hidden'
-                )}
+                className="group relative overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 transition-all hover:scale-[1.02] hover:border-zinc-700 hover:bg-zinc-900 hover:shadow-xl"
               >
                 <div className="mb-4 flex items-start justify-between">
                   <div className="rounded-lg bg-zinc-950 p-3 ring-1 ring-white/5 transition-colors group-hover:bg-black group-hover:text-emerald-400">
@@ -91,10 +80,7 @@ export default async function Dashboard() {
                     {category.title}
                   </h4>
                   <p className="text-sm font-medium text-zinc-500">
-                    {/* Dla tagów nie liczymy elementów w ten sposób, chyba że masz logikę */}
-                    {isTagsCategory
-                      ? 'Przeglądaj'
-                      : `${count} ${count === 1 ? 'element' : 'elementów'}`}
+                    {count} {pluralPl(count, 'element', 'elementy', 'elementów')}
                   </p>
                 </div>
 
@@ -104,6 +90,8 @@ export default async function Dashboard() {
           })}
         </div>
       </section>
+
+      {inProgressItems.length > 0 && <InProgressShelf items={inProgressItems} />}
     </div>
   );
 }

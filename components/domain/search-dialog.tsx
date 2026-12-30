@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useRef, useState, useTransition } from 'react';
 
 import { usePathname } from 'next/navigation';
 
@@ -28,6 +28,11 @@ export function SearchDialog({ children }: SearchDialogProps) {
   const [results, setResults] = useState<UnifiedMediaItem[]>([]);
   const [isSearching, startTransition] = useTransition();
   const [isAdding, setIsAdding] = useState<string | null>(null);
+  // Fraza, dla ktorej `results` sa aktualne — "Brak wynikow" pokazujemy dopiero,
+  // gdy wyszukiwanie dla biezacej frazy naprawde sie skonczylo.
+  const [searchedQuery, setSearchedQuery] = useState('');
+  // Najnowsza fraza — odpowiedz na starsze zapytanie nie nadpisze nowszych wynikow.
+  const latestQuery = useRef('');
 
   const getSearchContext = (): { type: MediaType | 'ALL'; label: string } => {
     if (pathname.startsWith('/games')) return { type: 'GAME', label: 'gry' };
@@ -41,14 +46,18 @@ export function SearchDialog({ children }: SearchDialogProps) {
   const context = getSearchContext();
 
   useEffect(() => {
+    latestQuery.current = query;
     const timer = setTimeout(() => {
       if (query.length >= 2) {
         startTransition(async () => {
           const data = await searchMediaAction(query, context.type);
+          if (latestQuery.current !== query) return;
           setResults(data);
+          setSearchedQuery(query);
         });
       } else {
         setResults([]);
+        setSearchedQuery('');
       }
     }, 500);
 
@@ -59,6 +68,7 @@ export function SearchDialog({ children }: SearchDialogProps) {
     if (!open) {
       setQuery('');
       setResults([]);
+      setSearchedQuery('');
     }
   }, [open]);
 
@@ -69,7 +79,15 @@ export function SearchDialog({ children }: SearchDialogProps) {
     setIsAdding(null);
 
     if (result.success) {
-      setResults([]);
+      // Lista zostaje — dodana pozycja dostaje znacznik "juz w bibliotece" i swiezy
+      // rekord z bazy (modal szczegolow edytuje go od razu)
+      setResults((prev) =>
+        prev.map((r) =>
+          r.type === item.type && r.externalId === item.externalId
+            ? { ...r, isAdded: true, libraryItem: result.item }
+            : r
+        )
+      );
 
       toast.success('Dodano do biblioteki', {
         description: `"${item.title}" trafiło do Twojej kolekcji.`,
@@ -84,7 +102,7 @@ export function SearchDialog({ children }: SearchDialogProps) {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent className="flex h-[80vh] max-w-5xl flex-col overflow-hidden border-zinc-800 bg-zinc-950 p-0">
+      <DialogContent className="flex h-[80vh] flex-col overflow-hidden border-zinc-800 bg-zinc-950 p-0 sm:max-w-5xl">
         <div className="space-y-4 border-b border-zinc-800 p-6">
           <DialogTitle className="text-xl font-bold">Dodaj do biblioteki</DialogTitle>
           <div className="relative">
@@ -103,11 +121,11 @@ export function SearchDialog({ children }: SearchDialogProps) {
         </div>
 
         <div className="flex-1 overflow-y-auto bg-zinc-950/50 p-6">
-          {results.length === 0 && !isSearching && query.length > 0 && (
+          {results.length === 0 && !isSearching && query.length >= 2 && searchedQuery === query && (
             <div className="py-10 text-center text-zinc-500">Brak wyników dla "{query}"</div>
           )}
 
-          {results.length === 0 && query.length === 0 && (
+          {results.length === 0 && query.length < 2 && (
             <div className="flex flex-col items-center gap-2 py-10 text-center text-zinc-600">
               <Search className="h-10 w-10 opacity-20" />
               <p>Wpisz co najmniej 2 znaki, aby rozpocząć wyszukiwanie...</p>

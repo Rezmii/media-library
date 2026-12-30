@@ -20,6 +20,10 @@ export interface UnifiedMediaItem {
   rating?: number | null;
 
   tags: string[];
+
+  // Tylko wyniki wyszukiwania / DLC: rekord z biblioteki, gdy pozycja juz w niej jest
+  // (modal szczegolow edytuje wtedy ten rekord, z ID z bazy).
+  libraryItem?: UnifiedMediaItem;
 }
 
 export interface UnifiedMediaDetails {
@@ -54,6 +58,7 @@ export interface UnifiedMediaDetails {
     releaseDate?: string;
     rating?: number;
     metacritic?: number | null;
+    libraryItem?: UnifiedMediaItem; // gdy DLC juz jest w bibliotece
   }[];
 
   // Tylko Gry — wydawca (z RAWG game details)

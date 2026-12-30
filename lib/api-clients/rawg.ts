@@ -44,8 +44,11 @@ export const rawgClient = {
     if (!API_KEY) throw new Error('Brak RAWG_API_KEY w .env');
 
     try {
+      // RAWG odpowiada z Vercela wolno (3-6 s), a wyniki dla tej samej frazy
+      // zmieniaja sie rzadko — trzymamy je godzine w cache danych Next.
       const response = await fetch(
-        `${BASE_URL}/games?key=${API_KEY}&search=${encodeURIComponent(query)}&page_size=40`
+        `${BASE_URL}/games?key=${API_KEY}&search=${encodeURIComponent(query)}&page_size=40`,
+        { next: { revalidate: 3600 } }
       );
 
       if (!response.ok) {

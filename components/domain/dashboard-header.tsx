@@ -2,6 +2,8 @@
 
 import { Plus } from 'lucide-react';
 
+import { pluralPl } from '@/lib/utils';
+
 import { SearchDialog } from '@/components/domain/search-dialog';
 import { Button } from '@/components/ui/button';
 
@@ -24,7 +26,7 @@ export function DashboardHeader({ title, count, icon }: DashboardHeaderProps) {
           <h1 className="text-3xl font-bold tracking-tight md:text-4xl">{title}</h1>
           {count !== undefined && (
             <p className="text-muted-foreground mt-1 text-lg">
-              {count} {count === 1 ? 'element' : 'elementów'} w kolekcji
+              {count} {pluralPl(count, 'element', 'elementy', 'elementów')} w kolekcji
             </p>
           )}
         </div>

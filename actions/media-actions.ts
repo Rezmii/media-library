@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { MediaType, Status } from '@prisma/client';
 import Fuse from 'fuse.js';
 
+import { mapDatabaseItemToUnified } from '@/core/mappers/media-mapper';
 import { UnifiedMediaDetails, UnifiedMediaItem } from '@/core/types/media';
 
 import { bnClient } from '@/lib/api-clients/bn';
@@ -29,20 +30,27 @@ function revalidatePaths() {
 // Klucz: `${type}:${externalId}`. Compound key bo TMDB ma osobne przestrzenie ID
 // dla movie/tv (np. movie/1402 = "W pogoni za szczęściem", tv/1402 = "The Walking
 // Dead") i bez typu fałszywie oznaczalibyśmy itemy jako już dodane.
-async function getExistingLibraryIds(): Promise<Set<string>> {
-  const allItems = await mediaRepository.getAll();
+function getExistingLibraryIds(): Promise<Set<string>> {
+  return mediaRepository.getLibraryKeys();
+}
 
-  const ids = new Set<string>();
+// Dla pozycji juz obecnych w bibliotece dokleja rekord z bazy (libraryItem), zeby
+// modal szczegolow pokazywal prawdziwy status/ocene/tagi i edytowal po ID z bazy.
+// Blad bazy nie psuje wynikow — wtedy modal pokaze tylko "W bibliotece".
+async function attachLibraryItems(items: UnifiedMediaItem[]): Promise<UnifiedMediaItem[]> {
+  const keys = items.filter((i) => i.isAdded).map((i) => `${i.type}:${i.externalId}`);
+  if (keys.length === 0) return items;
 
-  allItems.forEach((item) => {
-    const meta = item.metadata as Record<string, any>;
-
-    if (meta && meta.externalId) {
-      ids.add(`${item.type}:${meta.externalId}`);
-    }
-  });
-
-  return ids;
+  try {
+    const byKey = await mediaRepository.getByLibraryKeys(keys);
+    return items.map((i) => {
+      const dbItem = i.isAdded ? byKey.get(`${i.type}:${i.externalId}`) : undefined;
+      return dbItem ? { ...i, libraryItem: mapDatabaseItemToUnified(dbItem) } : i;
+    });
+  } catch (error) {
+    console.error('Błąd odczytu rekordów biblioteki:', error);
+    return items;
+  }
 }
 
 export async function searchMediaAction(
@@ -55,6 +63,13 @@ export async function searchMediaAction(
 
   try {
     let rawResults: UnifiedMediaItem[] = [];
+
+    // Odczyt "co juz mam" startuje rownolegle z zewnetrznymi API, nie po nich.
+    // Blad bazy nie blokuje wynikow — wtedy po prostu bez oznaczen "juz masz".
+    const existingIdsPromise = getExistingLibraryIds().catch((error) => {
+      console.error('Błąd odczytu biblioteki przy wyszukiwaniu:', error);
+      return new Set<string>();
+    });
 
     const promises = [];
 
@@ -134,14 +149,16 @@ export async function searchMediaAction(
 
     const fusedResults = fuse.search(query);
 
-    const existingIds = await getExistingLibraryIds();
+    const existingIds = await existingIdsPromise;
 
-    return fusedResults
+    const topResults = fusedResults
       .map((result) => ({
         ...result.item,
         isAdded: existingIds.has(`${result.item.type}:${result.item.externalId}`),
       }))
       .slice(0, 20);
+
+    return await attachLibraryItems(topResults);
   } catch (error) {
     console.error('Błąd wyszukiwania:', error);
     return [];
@@ -193,7 +210,7 @@ export async function addToLibraryAction(item: UnifiedMediaItem) {
       autoTags.push(item.metadata.author);
     }
 
-    await mediaRepository.create({
+    const created = await mediaRepository.create({
       title: item.title,
       type: item.type,
       coverUrl: item.coverUrl ?? undefined,
@@ -207,7 +224,9 @@ export async function addToLibraryAction(item: UnifiedMediaItem) {
 
     revalidatePaths();
 
-    return { success: true };
+    // Swiezy rekord biblioteki — wyszukiwarka/DLC podpinaja go jako libraryItem,
+    // wiec modal od razu edytuje pozycje po ID z bazy.
+    return { success: true, item: mapDatabaseItemToUnified(created) };
   } catch (error) {
     console.error('Błąd dodawania:', error);
     return { success: false, error: 'Nie udało się dodać elementu' };
@@ -325,8 +344,24 @@ export async function getMediaDetailsAction(
         rawgClient.getAdditions(externalId),
         rawgClient.getDetails(externalId),
       ]);
+      // DLC juz obecne w bibliotece dostaja rekord z bazy — modal DLC nie zaproponuje
+      // ponownego dodania (duplikaty), tylko pokaze/edytuje istniejacy wpis.
+      let additionsWithLibrary: typeof additions = additions;
+      if (additions.length > 0) {
+        try {
+          const byKey = await mediaRepository.getByLibraryKeys(
+            additions.map((a) => `GAME:${a.externalId}`)
+          );
+          additionsWithLibrary = additions.map((a) => {
+            const dbItem = byKey.get(`GAME:${a.externalId}`);
+            return dbItem ? { ...a, libraryItem: mapDatabaseItemToUnified(dbItem) } : a;
+          });
+        } catch (error) {
+          console.error('Błąd sprawdzania DLC w bibliotece:', error);
+        }
+      }
       details = {
-        additions,
+        additions: additionsWithLibrary,
         publisher: gameDetails.publisher || undefined,
         description: gameDetails.description || undefined,
         screenshots: gameDetails.screenshots,

@@ -1,6 +1,7 @@
 import { MediaItem, Tag } from '@prisma/client';
 
 import { sortTimestamp } from '@/core/activity';
+import { formatDatePl } from '@/core/dates';
 import { UnifiedMediaItem } from '@/core/types/media';
 
 type DbMediaItem = MediaItem & { tags?: Tag[] };
@@ -19,19 +20,11 @@ export function mapDatabaseItemToUnified(dbItem: DbMediaItem): UnifiedMediaItem 
     note: dbItem.note,
 
     metadata: (dbItem.metadata as Record<string, any>) || {},
-    releaseDate: metadata.releaseDate || dbItem.createdAt.getFullYear().toString(),
-    addedAt: dbItem.createdAt.toLocaleDateString('pl-PL', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-    }),
-    completedAt: dbItem.completedAt
-      ? dbItem.completedAt.toLocaleDateString('pl-PL', {
-          day: '2-digit',
-          month: '2-digit',
-          year: 'numeric',
-        })
-      : null,
+    // Brak daty premiery = brak (nie podstawiamy roku dodania, bo UI pokazuje to
+    // jako "Data premiery" i sortuje po tym "Rok premiery").
+    releaseDate: metadata.releaseDate || undefined,
+    addedAt: formatDatePl(dbItem.createdAt),
+    completedAt: dbItem.completedAt ? formatDatePl(dbItem.completedAt) : null,
     // Sortowalna "data aktywnosci" — ta sama logika co sort w repozytorium.
     activityTs: sortTimestamp(dbItem),
     isAdded: true,

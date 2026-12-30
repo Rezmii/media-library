@@ -16,9 +16,17 @@ const ITEMS_PER_PAGE = 5;
 
 interface RecentMediaSliderProps {
   items: UnifiedMediaItem[];
+  title?: string;
+  icon?: React.ReactNode;
+  headerExtra?: React.ReactNode; // np. zakladki typow obok tytulu
 }
 
-export function RecentMediaSlider({ items }: RecentMediaSliderProps) {
+export function RecentMediaSlider({
+  items,
+  title = 'Ostatnio dodane',
+  icon = <Sparkles className="h-4 w-4 text-emerald-500" />,
+  headerExtra,
+}: RecentMediaSliderProps) {
   const [page, setPage] = useState(0);
   const totalPages = Math.max(1, Math.ceil(items.length / ITEMS_PER_PAGE));
 
@@ -35,9 +43,12 @@ export function RecentMediaSlider({ items }: RecentMediaSliderProps) {
   return (
     <section className="space-y-6">
       <div className="flex items-center justify-between gap-3">
-        <div className="text-muted-foreground flex items-center gap-2 text-sm font-semibold tracking-wider uppercase">
-          <Sparkles className="h-4 w-4 text-emerald-500" />
-          Ostatnio dodane
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          <div className="text-muted-foreground flex items-center gap-2 text-sm font-semibold tracking-wider uppercase">
+            {icon}
+            {title}
+          </div>
+          {headerExtra}
         </div>
 
         {showControls && (
