@@ -1,0 +1,100 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Projekt
+
+Osobisty agregator mediów (gry, filmy, seriale, książki, albumy muzyczne) — Next.js 16 (App Router) + React 19 + TypeScript, Tailwind 4, shadcn/ui (styl `new-york`, baza `zinc`), Prisma 7 + PostgreSQL (Supabase). UI jest po polsku, `<html lang="pl">`, motyw wymuszony na `dark` (brak systemowego).
+
+## Komendy
+
+```bash
+npm run dev         # Next dev server
+npm run build       # produkcyjny build
+npm run start       # serwer produkcyjny
+npm run lint        # eslint (eslint-config-next)
+npm run postinstall # uruchamia automatycznie `prisma generate`
+
+# Prisma (CLI używa prisma.config.ts -> DIRECT_URL z .env)
+npx prisma migrate dev --name <nazwa>
+npx prisma migrate deploy
+npx prisma studio
+npx prisma generate
+```
+
+Brak konfiguracji testów — nie ma frameworka testowego ani skryptu `test`.
+
+## Wymagane zmienne środowiskowe
+
+Plik `.env` w roocie musi definiować:
+
+- `DATABASE_URL` — connection string z poolerem (używany przez aplikację runtime)
+- `DIRECT_URL` — bezpośrednie połączenie (używane przez Prisma CLI do migracji, patrz `prisma.config.ts`)
+- `SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET` — albumy (Client Credentials Flow)
+- `RAWG_API_KEY` — gry
+- `TMDB_API_KEY` — filmy/seriale (zapytania w `pl-PL`)
+- `GOOGLE_BOOKS_API_KEY` — uzupełnianie metadanych książek
+
+## Architektura
+
+Aplikacja jest cienką warstwą RSC nad jednym modelem Prisma `MediaItem`, z agregacją wielu zewnętrznych API w jeden wspólny kształt.
+
+### Przepływ danych
+
+```
+External APIs → lib/api-clients/* → actions/media-actions.ts (server actions)
+                                              ↓
+              UI components ← core/mappers/media-mapper.ts ← lib/db/media-repository.ts ← Prisma
+                       ↑                                              ↑
+            UnifiedMediaItem (core/types/media.ts) — wspólny kształt UI
+```
+
+- **`lib/db/media-repository.ts`** — jedyne miejsce dotykające Prismy. Eksportuje singleton `db` (cache na `globalThis` dla dev) używający adaptera `@prisma/adapter-pg`. Wszystkie inne moduły wołają `mediaRepository.*`, nie `db.*`.
+- **`actions/media-actions.ts`** — wszystkie mutacje (`'use server'`). Każda mutacja kończy się `revalidatePaths()` która ręcznie odświeża `/`, `/games`, `/movies`, `/series`, `/books`, `/music`. Dodając nową stronę z biblioteką trzeba dopisać ścieżkę w tej helperce.
+- **`core/mappers/media-mapper.ts`** — `mapDatabaseItemToUnified` to jedyna droga z DB do UI. Strony RSC wołają `mediaRepository.getAll(...)` i mapują wynik przez ten mapper przed przekazaniem do komponentów.
+- **`core/types/media.ts`** — `UnifiedMediaItem` (kształt używany przez cały frontend) i `UnifiedMediaDetails` (dociągane on-demand szczegóły dla MOVIE/SERIES/ALBUM).
+
+### Klienci API (`lib/api-clients/`)
+
+Każdy plik eksportuje obiekt `<service>Client` z metodami zwracającymi `UnifiedMediaItem[]` lub szczegóły. Konwencja: search zwraca listę kandydatów, `getDetails` dociąga drugi rzut metadanych.
+
+- `rawg.ts` — gry
+- `tmdb.ts` — filmy i seriale (`searchMoviesAndSeries` rozpina również wyniki typu `person`/`known_for`)
+- `spotify.ts` — albumy + EPs (filtruje karaoke/tribute, dociąga gatunki z artysty)
+- `open-library.ts` + `google-books.ts` + `bn.ts` — książki (Open Library jest źródłem prawdy, Google Books i BN uzupełniają opis/strony/wydawcę)
+
+`searchMediaAction` w `actions/media-actions.ts` woła klientów równolegle przez `Promise.all`, łączy wyniki, rankuje przez **Fuse.js** (waga m.in. tytuł > autor > artysta), i oznacza pozycje już obecne w bibliotece przez `getExistingLibraryIds()` (porównanie po `metadata.externalId`).
+
+### Routing (App Router)
+
+`app/{games,movies,series,books,music}/page.tsx` to RSC zwracające `<LibraryView />` po pobraniu z `mediaRepository.getAll(TYPE)`. `app/page.tsx` (dashboard) i `app/favorites/page.tsx` filtrują ręcznie. Każda nowa kategoria mediów wymaga: nowej wartości w enum `MediaType`, klienta API, gałęzi w `searchMediaAction`, własnego folderu w `app/`, wpisu w `config/nav.ts` i ścieżki w `revalidatePaths()`.
+
+### Klient (`components/domain/`)
+
+`<LibraryView>` to "use client" hub renderowany przez wszystkie strony list — trzyma stan filtrów (tagi, ulubione, lokalna fraza Fuse.js) i animacje siatki (Framer Motion `layout`). `<MediaDetailsDialog>` lazy-pobiera szczegóły przez `getMediaDetailsAction`. `components/ui/` to shadcn (alias `@/components/ui`).
+
+### Model danych
+
+```
+MediaItem { id, type: MediaType, status: Status, title, coverUrl?,
+            rating?, note?, isFavorite, metadata: Json?, tags: Tag[] }
+Tag       { id, name (unique), items: MediaItem[] }
+```
+
+- `MediaType`: `GAME | MOVIE | SERIES | BOOK | ALBUM`
+- `Status`: `BACKLOG | IN_PROGRESS | COMPLETED | ABANDONED`
+- **Default status w `mediaRepository.create`**: `COMPLETED` dla `MOVIE`, `IN_PROGRESS` dla pozostałych typów (świadoma asymetria — film po obejrzeniu od razu jest "zakończony", reszta nie).
+- `metadata` (Json) trzyma typowo: `externalId`, `releaseDate`, `originalTitle`, `author`, `artist`, `description`, `pageCount`, `publisher`, `completedSeasons` (tablica numerów sezonów dla SERIES) — pola zależą od typu i nie są typowane przez Prisma. Zmiana kształtu = trzeba zaktualizować mapper i konsumentów ręcznie.
+- Tagi są auto-generowane przy `addToLibraryAction` (gatunki, platformy, reżyser + top 5 aktorów, autor książki) — przy edycji tej logiki sprawdź też endpointy w `app/api/admin/sync-*-tags`, które wstecznie dosypują tagi do istniejących rekordów.
+
+### Domeny obrazów
+
+`next.config.ts` ma whitelistę `remotePatterns`. Każdy nowy klient API zwracający `coverUrl` z nowego hosta wymaga dopisania do tej listy, inaczej `next/image` rzuci.
+
+## Konwencje
+
+- **Import order** (Prettier `@trivago/prettier-plugin-sort-imports`): `react` → `next` → 3rd party → `@/core/*` → `@/lib/*` → `@/components/*` → `@/app/*` → względne; każda grupa rozdzielona pustą linią.
+- **Prettier**: single quote, semi, 100 cols, 2 tab. `prettier-plugin-tailwindcss` sortuje klasy.
+- **Alias**: `@/*` → root projektu (`tsconfig.json paths`).
+- **Język**: komentarze, komunikaty błędów (`toast`), nazwy w UI po polsku. Zachowuj ten styl przy nowym kodzie.
+- **Folder `features/`** istnieje ale jest pusty — nie wymyślaj tam struktury bez powodu, obecnie cała logika domenowa siedzi w `actions/`, `components/domain/`, `core/`, `lib/`.
