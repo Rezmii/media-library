@@ -12,6 +12,8 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Kopie repo rownoleglych sesji Claude Code — kazda sprawdza sie sama.
+    ".claude/worktrees/**",
   ]),
 ]);
 

@@ -402,7 +402,9 @@ export function MediaFilterBar({
                 onValueChange={setSearch}
               />
               <CommandList className="custom-scrollbar max-h-[400px] overflow-y-auto">
-                <CommandEmpty>Nie znaleziono tagu.</CommandEmpty>
+                {/* cmdk liczy tylko wyrenderowane tagi, a zwiniete kategorie ich nie renderuja —
+                    bez warunku komunikat bylby widoczny zaraz po otwarciu filtra. */}
+                {search.length > 0 && <CommandEmpty>Nie znaleziono tagu.</CommandEmpty>}
 
                 {sortedCategories.map((category) => {
                   const tagsArray = groupedTags[category];

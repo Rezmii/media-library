@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { reorderMediaAction } from '@/actions/media-actions';
 
 import { DashboardHeader } from './dashboard-header';
+import { DeferredCard, EAGER_CARDS } from './deferred-card';
 import { LocalSearchBar } from './local-search-bar';
 import { MediaDetailsDialog } from './media-details-dialog';
 import {
@@ -348,7 +349,7 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
             className={gridClassName}
           >
             <AnimatePresence>
-              {filteredItems.map((item) => (
+              {filteredItems.map((item, index) => (
                 <motion.div
                   key={item.externalId}
                   layout // Płynne przesuwanie
@@ -357,9 +358,11 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
                   exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2 } }}
                   transition={{ type: 'spring', stiffness: 300, damping: 30 }}
                 >
-                  <MediaDetailsDialog item={item}>
-                    <MediaCard item={item} isAdded={true} />
-                  </MediaDetailsDialog>
+                  <DeferredCard title={item.title} eager={index < EAGER_CARDS}>
+                    <MediaDetailsDialog item={item}>
+                      <MediaCard item={item} isAdded={true} />
+                    </MediaDetailsDialog>
+                  </DeferredCard>
                 </motion.div>
               ))}
             </AnimatePresence>
