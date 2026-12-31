@@ -1,5 +1,11 @@
 // lib/api-clients/bn.ts
+import { fetchJson } from './http';
+
 const BASE_URL = 'https://data.bn.org.pl/api/institutions/bibs.json';
+
+interface BnResponse {
+  bibs?: { publisher?: string; place?: string; isbnIssn?: string }[];
+}
 
 export const bnClient = {
   findBook: async (title: string, author?: string) => {
@@ -10,10 +16,9 @@ export const bnClient = {
       });
       if (author) params.append('author', author);
 
-      const response = await fetch(`${BASE_URL}?${params.toString()}`);
-      if (!response.ok) return null;
-
-      const data = await response.json();
+      const data = await fetchJson<BnResponse>('BN', `${BASE_URL}?${params.toString()}`, {
+        timeoutMs: 4000,
+      });
       if (!data.bibs || data.bibs.length === 0) return null;
 
       const book = data.bibs[0];
@@ -23,6 +28,7 @@ export const bnClient = {
         isbn: book.isbnIssn,
       };
     } catch (error) {
+      console.error('Błąd w bnClient:', error);
       return null;
     }
   },

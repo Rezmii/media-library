@@ -1,6 +1,20 @@
 // lib/api-clients/google-books.ts
+import { fetchJson } from './http';
+
 const API_KEY = process.env.GOOGLE_BOOKS_API_KEY;
 const BASE_URL = 'https://www.googleapis.com/books/v1/volumes';
+
+interface GoogleBooksResponse {
+  items?: {
+    volumeInfo: {
+      description?: string;
+      pageCount?: number;
+      averageRating?: number;
+      publisher?: string;
+      imageLinks?: { thumbnail?: string };
+    };
+  }[];
+}
 
 // Google Books domyślnie zwraca thumbnail z zoom=1 (~128 px). zoom=3 daje ~512 px tej samej okładki.
 function upscaleGoogleBooksCover(url: string | undefined): string | undefined {
@@ -25,12 +39,11 @@ export const googleBooksClient = {
     }
 
     try {
-      const response = await fetch(
-        `${BASE_URL}?q=${query}&key=${API_KEY}&maxResults=1&printType=books`
+      const data = await fetchJson<GoogleBooksResponse>(
+        'Google Books',
+        `${BASE_URL}?q=${query}&key=${API_KEY}&maxResults=1&printType=books`,
+        { timeoutMs: 4000 }
       );
-
-      if (!response.ok) return null;
-      const data = await response.json();
 
       if (!data.items || data.items.length === 0) return null;
 

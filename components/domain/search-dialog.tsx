@@ -6,12 +6,13 @@ import { usePathname } from 'next/navigation';
 
 import { addToLibraryAction, searchMediaAction } from '@/actions/media-actions';
 import { MediaType } from '@prisma/client';
-import { Loader2, Search } from 'lucide-react';
+import { Loader2, RotateCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { UnifiedMediaItem } from '@/core/types/media';
 
 import { MediaDetailsDialog } from '@/components/domain/media-details-dialog';
+import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 
@@ -26,6 +27,9 @@ export function SearchDialog({ children }: SearchDialogProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<UnifiedMediaItem[]>([]);
+  // Serwisy, ktore nie odpowiedzialy przy ostatnim wyszukiwaniu.
+  const [failedSources, setFailedSources] = useState<string[]>([]);
+  const [retryCount, setRetryCount] = useState(0);
   const [isSearching, startTransition] = useTransition();
   const [isAdding, setIsAdding] = useState<string | null>(null);
   // Fraza, dla ktorej `results` sa aktualne — "Brak wynikow" pokazujemy dopiero,
@@ -50,24 +54,30 @@ export function SearchDialog({ children }: SearchDialogProps) {
     const timer = setTimeout(() => {
       if (query.length >= 2) {
         startTransition(async () => {
-          const data = await searchMediaAction(query, context.type);
+          const data = await searchMediaAction(query, context.type).catch(() => ({
+            items: [],
+            failedSources: ['wyszukiwarka'],
+          }));
           if (latestQuery.current !== query) return;
-          setResults(data);
+          setResults(data.items);
+          setFailedSources(data.failedSources);
           setSearchedQuery(query);
         });
       } else {
         setResults([]);
+        setFailedSources([]);
         setSearchedQuery('');
       }
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [query, context.type]);
+  }, [query, context.type, retryCount]);
 
   useEffect(() => {
     if (!open) {
       setQuery('');
       setResults([]);
+      setFailedSources([]);
       setSearchedQuery('');
     }
   }, [open]);
@@ -121,9 +131,31 @@ export function SearchDialog({ children }: SearchDialogProps) {
         </div>
 
         <div className="flex-1 overflow-y-auto bg-zinc-950/50 p-6">
-          {results.length === 0 && !isSearching && query.length >= 2 && searchedQuery === query && (
-            <div className="py-10 text-center text-zinc-500">Brak wyników dla "{query}"</div>
+          {failedSources.length > 0 && !isSearching && searchedQuery === query && (
+            <div
+              role="alert"
+              className="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-900/50 p-4 text-sm text-zinc-300"
+            >
+              <span>Nie odpowiada: {failedSources.join(', ')}.</span>
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-2"
+                onClick={() => setRetryCount((n) => n + 1)}
+              >
+                <RotateCw className="h-4 w-4" aria-hidden="true" />
+                Spróbuj ponownie
+              </Button>
+            </div>
           )}
+
+          {results.length === 0 &&
+            failedSources.length === 0 &&
+            !isSearching &&
+            query.length >= 2 &&
+            searchedQuery === query && (
+              <div className="py-10 text-center text-zinc-500">Brak wyników dla "{query}"</div>
+            )}
 
           {results.length === 0 && query.length < 2 && (
             <div className="flex flex-col items-center gap-2 py-10 text-center text-zinc-600">

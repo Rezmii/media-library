@@ -6,7 +6,6 @@ import Image from 'next/image';
 
 import {
   addToLibraryAction,
-  getMediaDetailsAction,
   updateCompletedSeasonsAction,
   updateMediaDetailsAction,
   updateStatusAction,
@@ -14,12 +13,10 @@ import {
 import {
   AlignLeft,
   BookOpen,
-  Building2,
   Calendar,
   CalendarCheck,
   CalendarPlus,
   Check,
-  Clapperboard,
   Clock,
   Disc,
   ExternalLink,
@@ -35,6 +32,7 @@ import { toast } from 'sonner';
 
 import { flagsForType } from '@/config/flags';
 
+import { isSeriesFinished, isSeriesFullyWatched } from '@/core/series';
 import { UnifiedMediaDetails, UnifiedMediaItem } from '@/core/types/media';
 
 import { cn } from '@/lib/utils';
@@ -50,6 +48,13 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 
 import { DeleteMediaButton } from './delete-media-button';
+import { FactList } from './details/fact-list';
+import { MediaFacts } from './details/media-facts';
+import { RelatedTitles } from './details/related-titles';
+import { ScoreBadge } from './details/score-badge';
+import { TrailerLink } from './details/trailer-link';
+import { WhereToWatch } from './details/where-to-watch';
+import { DetailsLoadError } from './details-load-error';
 import { FlagControl } from './flag-control';
 import { MediaBadge } from './media-badge';
 import { StarRating } from './star-rating';
@@ -112,6 +117,8 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
 
   const [details, setDetails] = useState<UnifiedMediaDetails | null>(null);
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
+  const [detailsFailed, setDetailsFailed] = useState(false);
+  const [detailsRetry, setDetailsRetry] = useState(0);
 
   // Toggle daty w naglowku: domyslnie data ukonczenia (jesli jest), po kliknieciu
   // data dodania. Reset przy kazdym otwarciu modala.
@@ -128,7 +135,8 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
   }
 
   useEffect(() => {
-    if (item.status === 'COMPLETED' && details?.seasons) {
+    // Tylko zakonczone seriale: zapowiedziany sezon trwajacego nie moze sam dostac "obejrzane".
+    if (item.status === 'COMPLETED' && details?.seasons && isSeriesFinished(details.status)) {
       const allSeasonNumbers = details.seasons.map((s) => s.seasonNumber);
 
       if (completedSeasons.length !== allSeasonNumbers.length) {
@@ -139,7 +147,7 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
         }
       }
     }
-  }, [item.status, details?.seasons]);
+  }, [item.status, details?.seasons, details?.status]);
 
   const handleToggleSeason = async (seasonNumber: number) => {
     if (!inLibrary) {
@@ -163,32 +171,35 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
     }
 
     const allSeasonNumbers = details?.seasons?.map((s) => s.seasonNumber) || [];
-    const isAllCompleted =
-      allSeasonNumbers.length > 0 && allSeasonNumbers.every((n) => newCompleted.includes(n));
 
-    if (isAllCompleted && item.status !== 'COMPLETED') {
+    if (
+      isSeriesFullyWatched(details?.status, allSeasonNumbers, newCompleted) &&
+      item.status !== 'COMPLETED'
+    ) {
       await updateStatusAction(item.externalId, 'COMPLETED');
       toast.success('Wszystkie sezony obejrzane! Zmieniono status na Ukończone 🎉');
     }
   };
 
   useEffect(() => {
-    if (open && !details) {
+    if (open && (!details || detailsFailed)) {
       const fetchDetails = async () => {
-        setIsLoadingDetails(true);
         // Rekord z bazy trzyma ID z API w metadata; wynik wyszukiwania ma je wprost
         const cleanId = item.status ? item.metadata?.externalId : item.externalId;
-        if (cleanId) {
-          const res = await getMediaDetailsAction(cleanId, item.type);
-          if (res.success && res.data) {
-            setDetails(res.data);
-          }
-        }
+        if (!cleanId) return;
+
+        setIsLoadingDetails(true);
+        const params = new URLSearchParams({ id: cleanId, type: item.type });
+        const data: UnifiedMediaDetails | null = await fetch(`/api/details?${params}`)
+          .then((res) => (res.ok ? res.json() : null))
+          .catch(() => null);
+        if (data) setDetails(data);
+        setDetailsFailed(!data || !!data.incomplete);
         setIsLoadingDetails(false);
       };
       fetchDetails();
     }
-  }, [open, item.type, item.externalId, item.status, item.metadata]);
+  }, [open, item.type, item.externalId, item.status, item.metadata, detailsRetry]);
 
   const formatTime = (ms: number) => {
     const minutes = Math.floor(ms / 60000);
@@ -203,6 +214,10 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
     'Brak opisu dla tego elementu.';
 
   const heroImage = item.metadata?.backdropUrl || item.coverUrl;
+
+  // Gry maja Metascore z RAWG, filmy i seriale z MDBList.
+  const metascore: number | undefined =
+    item.metadata?.metacritic || details?.criticScores?.metacritic;
 
   const handleRatingChange = async (newRating: number) => {
     setRating(newRating);
@@ -246,7 +261,8 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
       ((item.rating && item.rating > 0) || (item.note && item.note.trim().length > 0))
   );
 
-  // Miejsce sekcji oceny/notatki (gora vs dol) ustalamy raz przy otwarciu. Inaczej
+  // Miejsce sekcji oceny/notatki (nad opisem, gdy juz cos w niej jest, inaczej pod nim)
+  // ustalamy raz przy otwarciu. Inaczej
   // pierwszy autozapis przerzucalby ja na gore i pole notatki tracilo fokus w trakcie pisania.
   const [userSectionOnTop, setUserSectionOnTop] = useState(hasSavedUserContent);
 
@@ -412,7 +428,7 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
                       title="Data premiery"
                     >
                       <Calendar className="h-4 w-4 text-zinc-400" />
-                      {item.releaseDate}
+                      {details?.fullReleaseDate ?? item.releaseDate}
                     </span>
                   )}
 
@@ -452,10 +468,12 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
                         </button>
                       );
                     })()}
-                  {item.metadata.tmdbRating && (
-                    <span className="flex items-center gap-2 rounded-md border border-yellow-500/20 bg-yellow-500/10 px-3 py-1 font-bold text-yellow-500">
-                      {item.metadata.tmdbRating}
-                    </span>
+                  {Number(item.metadata.tmdbRating) > 0 && (
+                    <ScoreBadge
+                      label="TMDB"
+                      value={item.metadata.tmdbRating}
+                      score={Number(item.metadata.tmdbRating) * 10}
+                    />
                   )}
 
                   {(item.metadata.googleRating || item.metadata.openLibraryRating) && (
@@ -482,36 +500,20 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
                     </span>
                   )}
 
-                  {item.metadata.metacritic && (
-                    <span className="flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900/50 px-3 py-1">
-                      <span className="mr-1 text-sm uppercase">Metascore</span>
-                      <span
-                        className={cn(
-                          'text-lg',
-                          item.metadata.metacritic >= 80
-                            ? 'text-emerald-500'
-                            : item.metadata.metacritic >= 60
-                              ? 'text-yellow-500'
-                              : 'text-red-500'
-                        )}
-                      >
-                        {item.metadata.metacritic}
-                      </span>
-                    </span>
+                  {details?.criticScores?.rottenTomatoes && (
+                    <ScoreBadge
+                      label="Rotten Tomatoes"
+                      value={`${details.criticScores.rottenTomatoes}%`}
+                      score={details.criticScores.rottenTomatoes}
+                    />
+                  )}
+                  {metascore && (
+                    <ScoreBadge label="Metascore" value={String(metascore)} score={metascore} />
                   )}
                   {item.metadata.playtime > 0 && (
                     <span className="flex items-center gap-2 text-zinc-400">
                       <Clock className="h-4 w-4" />
                       {item.metadata.playtime}h
-                    </span>
-                  )}
-                  {item.type === 'GAME' && details?.publisher && (
-                    <span
-                      className="flex items-center gap-2 text-zinc-400"
-                      title="Wydawca"
-                    >
-                      <Building2 className="h-4 w-4" />
-                      {details.publisher}
                     </span>
                   )}
                   <span className="font-medium text-zinc-300">
@@ -521,6 +523,8 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
                   </span>
                 </div>
               </div>
+
+              <TrailerLink item={item} trailerUrl={details?.trailerUrl} />
 
               {/* Niestandardowe kategorie (flagi) — klik przelacza */}
               {inLibrary && flagsForType(item.type).length > 0 && (
@@ -576,17 +580,37 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
               </p>
             </div>
 
-            {item.type === 'ALBUM' && (
+            {details && <MediaFacts type={item.type} details={details} />}
+
+            {inLibrary && !userSectionOnTop && userSectionContent}
+
+            {details?.watch && <WhereToWatch watch={details.watch} />}
+
+            {details?.related && (
+              <RelatedTitles
+                related={details.related}
+                currentLabel={item.type === 'GAME' ? 'Ta gra' : 'Ten film'}
+              />
+            )}
+
+            {detailsFailed && (
+              <DetailsLoadError
+                onRetry={() => setDetailsRetry((n) => n + 1)}
+                retrying={isLoadingDetails}
+              />
+            )}
+
+            {item.type === 'ALBUM' && (isLoadingDetails || details) && (
               <div className="mt-8">
                 <h3 className="mb-4 flex items-center gap-2 text-lg font-bold text-zinc-200">
                   <ListMusic className="h-5 w-5 text-emerald-500" /> Lista utworów
                 </h3>
 
-                {isLoadingDetails ? (
+                {!details ? (
                   <div className="flex justify-center py-8">
                     <Loader2 className="h-6 w-6 animate-spin text-zinc-600" />
                   </div>
-                ) : details ? (
+                ) : (
                   <div className="flex flex-col gap-1">
                     {details.tracks?.map((track, index) => (
                       <div
@@ -612,45 +636,18 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
                       </div>
                     ))}
                   </div>
-                ) : (
-                  <p className="text-sm text-zinc-500 italic">
-                    Nie udało się pobrać listy utworów.
-                  </p>
+                )}
+
+                {details?.label && (
+                  <div className="mt-6">
+                    <FactList facts={[{ label: 'Wytwórnia', value: details.label }]} />
+                  </div>
                 )}
               </div>
             )}
 
             {(item.type === 'MOVIE' || item.type === 'SERIES') && details && (
               <div className="mt-8 space-y-8">
-                {/* 1. INFORMACJE OGÓLNE (Reżyser / Czas) */}
-                <div className="flex flex-wrap gap-6 text-sm text-zinc-400">
-                  {/* Reżyser (tylko filmy) */}
-                  {details.director && (
-                    <div className="flex items-center gap-2">
-                      <Clapperboard className="h-5 w-5 text-emerald-500" />
-                      <span className="text-zinc-500">Reżyseria:</span>
-                      <a
-                        href={getTmdbPersonUrl(details.directorId, details.director)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="font-medium text-zinc-200 underline-offset-4 transition-colors hover:text-emerald-400 hover:underline"
-                      >
-                        {details.director}
-                      </a>
-                    </div>
-                  )}
-
-                  {/* Czas trwania */}
-                  {item.type === 'MOVIE' && details.runtime && details.runtime > 0 && (
-                    <div className="flex items-center gap-2">
-                      <Clock className="h-5 w-5 text-emerald-500" />
-                      <span className="font-medium text-zinc-200">
-                        {Math.floor(details.runtime / 60)}h {details.runtime % 60}m
-                      </span>
-                    </div>
-                  )}
-                </div>
-
                 {/* 2. SEZONY (Tylko Seriale) */}
                 {item.type === 'SERIES' && details.seasons && (
                   <div>
@@ -829,8 +826,7 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
               </div>
             )}
 
-            {/* 3. Sekcja Użytkownika */}
-            {!userSectionOnTop && <div className="mt-8">{userSectionContent}</div>}
+            {!inLibrary && <div className="mt-8">{userSectionContent}</div>}
 
             {inLibrary && (
               <>

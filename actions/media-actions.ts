@@ -6,7 +6,7 @@ import { MediaType, Status } from '@prisma/client';
 import Fuse from 'fuse.js';
 
 import { mapDatabaseItemToUnified } from '@/core/mappers/media-mapper';
-import { UnifiedMediaDetails, UnifiedMediaItem } from '@/core/types/media';
+import { SearchMediaResult, UnifiedMediaItem } from '@/core/types/media';
 
 import { bnClient } from '@/lib/api-clients/bn';
 import { googleBooksClient } from '@/lib/api-clients/google-books';
@@ -56,14 +56,12 @@ async function attachLibraryItems(items: UnifiedMediaItem[]): Promise<UnifiedMed
 export async function searchMediaAction(
   query: string,
   typeFilter?: MediaType | 'ALL'
-): Promise<UnifiedMediaItem[]> {
-  if (!query || query.length < 2) return [];
+): Promise<SearchMediaResult> {
+  if (!query || query.length < 2) return { items: [], failedSources: [] };
 
   const safeType = typeFilter || 'ALL';
 
   try {
-    let rawResults: UnifiedMediaItem[] = [];
-
     // Odczyt "co juz mam" startuje rownolegle z zewnetrznymi API, nie po nich.
     // Blad bazy nie blokuje wynikow — wtedy po prostu bez oznaczen "juz masz".
     const existingIdsPromise = getExistingLibraryIds().catch((error) => {
@@ -71,24 +69,25 @@ export async function searchMediaAction(
       return new Set<string>();
     });
 
-    const promises = [];
+    const sources: { label: string; results: Promise<UnifiedMediaItem[]> }[] = [];
 
     if (safeType === 'ALL' || safeType === 'GAME') {
-      promises.push(rawgClient.searchGames(query));
+      sources.push({ label: 'RAWG (gry)', results: rawgClient.searchGames(query) });
     }
 
     if (safeType === 'ALL' || safeType === 'MOVIE' || safeType === 'SERIES') {
-      promises.push(
-        tmdbClient.searchMoviesAndSeries(query).then((results) => {
+      sources.push({
+        label: 'TMDB (filmy i seriale)',
+        results: tmdbClient.searchMoviesAndSeries(query).then((results) => {
           if (safeType === 'MOVIE') return results.filter((r) => r.type === 'MOVIE');
           if (safeType === 'SERIES') return results.filter((r) => r.type === 'SERIES');
           return results;
-        })
-      );
+        }),
+      });
     }
 
     if (safeType === 'ALL' || safeType === 'ALBUM') {
-      promises.push(spotifyClient.searchAlbums(query));
+      sources.push({ label: 'Spotify (albumy)', results: spotifyClient.searchAlbums(query) });
     }
 
     if (safeType === 'ALL' || safeType === 'BOOK') {
@@ -125,11 +124,21 @@ export async function searchMediaAction(
         return enrichedBooks;
       });
 
-      promises.push(olPromise);
+      sources.push({ label: 'Open Library (książki)', results: olPromise });
     }
 
-    const resultsArrays = await Promise.all(promises);
-    rawResults = resultsArrays.flat();
+    // Awaria jednego serwisu nie zabiera wynikow z pozostalych.
+    const settled = await Promise.allSettled(sources.map((s) => s.results));
+    const rawResults: UnifiedMediaItem[] = [];
+    const failedSources: string[] = [];
+    settled.forEach((result, index) => {
+      if (result.status === 'fulfilled') {
+        rawResults.push(...result.value);
+      } else {
+        console.error('Błąd wyszukiwania:', result.reason);
+        failedSources.push(sources[index].label);
+      }
+    });
 
     const fuse = new Fuse(rawResults, {
       keys: [
@@ -158,10 +167,10 @@ export async function searchMediaAction(
       }))
       .slice(0, 20);
 
-    return await attachLibraryItems(topResults);
+    return { items: await attachLibraryItems(topResults), failedSources };
   } catch (error) {
     console.error('Błąd wyszukiwania:', error);
-    return [];
+    return { items: [], failedSources: ['wyszukiwarka'] };
   }
 }
 
@@ -174,17 +183,9 @@ export async function addToLibraryAction(item: UnifiedMediaItem) {
     if (item.metadata.originalType) autoTags.push(item.metadata.originalType);
     if (item.releaseDate) autoTags.push(item.releaseDate);
     if (item.type === 'ALBUM') {
+      if (item.metadata.artist) autoTags.push(item.metadata.artist);
       try {
-        const spotifyId = item.externalId;
-
-        const details = await spotifyClient.getAlbumDetails(spotifyId);
-
-        if (details) {
-          details.genres.forEach((g) => autoTags.push(g));
-          if (item.metadata.artist) {
-            autoTags.push(item.metadata.artist);
-          }
-        }
+        autoTags.push(...(await spotifyClient.getAlbumGenres(item.externalId)));
       } catch (err) {
         console.error('Warning: Nie udało się dociągnąć tagów ze Spotify przy dodawaniu', err);
       }
@@ -193,15 +194,11 @@ export async function addToLibraryAction(item: UnifiedMediaItem) {
       try {
         const details = await tmdbClient.getDetails(item.externalId, item.type);
 
-        if (details) {
-          details.genres.forEach((g) => autoTags.push(g));
+        details.genres.forEach((g) => autoTags.push(g));
 
-          if (details.director) autoTags.push(details.director);
+        if (details.directors[0]) autoTags.push(details.directors[0].name);
 
-          if (details.cast) {
-            details.cast.slice(0, 5).forEach((actor) => autoTags.push(actor.name));
-          }
-        }
+        details.cast.slice(0, 5).forEach((actor) => autoTags.push(actor.name));
       } catch (err) {
         console.error('Warning: TMDB auto-tag failed', err);
       }
@@ -304,74 +301,6 @@ export async function deleteMediaAction(id: string) {
   } catch (error) {
     console.error('Błąd usuwania:', error);
     return { success: false, error: 'Nie udało się usunąć elementu' };
-  }
-}
-
-export async function getMediaDetailsAction(
-  externalId: string,
-  type: MediaType
-): Promise<{ success: boolean; data: UnifiedMediaDetails | null }> {
-  try {
-    let details: UnifiedMediaDetails | null = null;
-
-    if (type === 'ALBUM') {
-      const albumData = await spotifyClient.getAlbumDetails(externalId);
-      if (albumData) {
-        details = {
-          genres: albumData.genres,
-          tracks: albumData.tracks,
-        };
-      }
-    }
-
-    if (type === 'MOVIE' || type === 'SERIES') {
-      const tmdbData = await tmdbClient.getDetails(externalId, type);
-      if (tmdbData) {
-        details = {
-          genres: tmdbData.genres,
-          cast: tmdbData.cast,
-          director: tmdbData.director,
-          runtime: tmdbData.runtime,
-          seasons: tmdbData.seasons,
-          status: tmdbData.status,
-          screenshots: tmdbData.screenshots,
-        };
-      }
-    }
-
-    if (type === 'GAME') {
-      const [additions, gameDetails] = await Promise.all([
-        rawgClient.getAdditions(externalId),
-        rawgClient.getDetails(externalId),
-      ]);
-      // DLC juz obecne w bibliotece dostaja rekord z bazy — modal DLC nie zaproponuje
-      // ponownego dodania (duplikaty), tylko pokaze/edytuje istniejacy wpis.
-      let additionsWithLibrary: typeof additions = additions;
-      if (additions.length > 0) {
-        try {
-          const byKey = await mediaRepository.getByLibraryKeys(
-            additions.map((a) => `GAME:${a.externalId}`)
-          );
-          additionsWithLibrary = additions.map((a) => {
-            const dbItem = byKey.get(`GAME:${a.externalId}`);
-            return dbItem ? { ...a, libraryItem: mapDatabaseItemToUnified(dbItem) } : a;
-          });
-        } catch (error) {
-          console.error('Błąd sprawdzania DLC w bibliotece:', error);
-        }
-      }
-      details = {
-        additions: additionsWithLibrary,
-        publisher: gameDetails.publisher || undefined,
-        description: gameDetails.description || undefined,
-        screenshots: gameDetails.screenshots,
-      };
-    }
-
-    return { success: true, data: details };
-  } catch (error) {
-    console.error(`Błąd pobierania detali dla ${type}:`, error);
-    return { success: false, data: null };
   }
 }
 

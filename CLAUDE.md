@@ -34,6 +34,7 @@ Plik `.env` w roocie musi definiować:
 - `RAWG_API_KEY` — gry
 - `TMDB_API_KEY` — filmy/seriale (zapytania w `pl-PL`)
 - `GOOGLE_BOOKS_API_KEY` — uzupełnianie metadanych książek
+- `MDBLIST_API_KEY` — oceny krytyków filmów i seriali (opcjonalny; bez niego ocen nie ma, reszta działa)
 
 ## Architektura
 
@@ -58,12 +59,19 @@ External APIs → lib/api-clients/* → actions/media-actions.ts (server actions
 
 Każdy plik eksportuje obiekt `<service>Client` z metodami zwracającymi `UnifiedMediaItem[]` lub szczegóły. Konwencja: search zwraca listę kandydatów, `getDetails` dociąga drugi rzut metadanych.
 
-- `rawg.ts` — gry
+- **`http.ts`** — każde zapytanie idzie przez `fetchJson(serwis, url, opcje)`: limit czasu i `ApiError`. Klienci rzucają błąd zamiast zwracać pustą listę, żeby UI odróżniał awarię od braku wyników (wyjątek: `google-books.ts` i `bn.ts` tylko uzupełniają książki i zwracają `null`). Adresów nie loguj — zawierają klucze API.
+
+- `rawg.ts` — gry (szczegóły, sklepy, seria, DLC i zrzuty to osobne zapytania)
 - `tmdb.ts` — filmy i seriale (`searchMoviesAndSeries` rozpina również wyniki typu `person`/`known_for`)
-- `spotify.ts` — albumy + EPs (filtruje karaoke/tribute, dociąga gatunki z artysty)
+- `mdblist.ts` — Rotten Tomatoes i Metacritic po numerze TMDB (darmowe konto: 1000 zapytań dziennie)
+- `spotify.ts` — albumy + EPs (filtruje karaoke/tribute; gatunki z artysty tylko przy dodawaniu, jako tagi)
 - `open-library.ts` + `google-books.ts` + `bn.ts` — książki (Open Library jest źródłem prawdy, Google Books i BN uzupełniają opis/strony/wydawcę)
 
-`searchMediaAction` w `actions/media-actions.ts` woła klientów równolegle przez `Promise.all`, łączy wyniki, rankuje przez **Fuse.js** (waga m.in. tytuł > autor > artysta), i oznacza pozycje już obecne w bibliotece przez `getExistingLibraryIds()` (porównanie po `metadata.externalId`).
+`searchMediaAction` w `actions/media-actions.ts` woła klientów równolegle przez `Promise.allSettled`, zwraca `{ items, failedSources }`, łączy wyniki, rankuje przez **Fuse.js** (waga m.in. tytuł > autor > artysta), i oznacza pozycje już obecne w bibliotece przez `getExistingLibraryIds()` (porównanie po `metadata.externalId`).
+
+### Szczegóły do okna (`lib/media-details.ts`)
+
+Odpowiedzi API są pamiętane do końca dnia (`cachedForDay`), a „masz w bibliotece” zawsze czytane z bazy. Nowe źródło szczegółów owiń w `cachedForDay`; wynik musi przejść przez JSON (bez `Map` i `Date`), a błąd ma być rzucony, bo połknięty zostałby zapamiętany. Nie przenoś tego do server action: `revalidatePath` po każdej ocenie kasowałby pamięć.
 
 ### Routing (App Router)
 
@@ -71,7 +79,7 @@ Każdy plik eksportuje obiekt `<service>Client` z metodami zwracającymi `Unifie
 
 ### Klient (`components/domain/`)
 
-`<LibraryView>` to "use client" hub renderowany przez wszystkie strony list — trzyma stan filtrów (tagi, ulubione, lokalna fraza Fuse.js) i animacje siatki (Framer Motion `layout`). `<MediaDetailsDialog>` lazy-pobiera szczegóły przez `getMediaDetailsAction`. `components/ui/` to shadcn (alias `@/components/ui`).
+`<LibraryView>` to "use client" hub renderowany przez wszystkie strony list — trzyma stan filtrów (tagi, ulubione, lokalna fraza Fuse.js) i animacje siatki (Framer Motion `layout`). `<MediaDetailsDialog>` lazy-pobiera szczegóły z `GET /api/details` (`lib/media-details.ts`); nowe sekcje okna to osobne pliki w `components/domain/details/`. Dane dodatkowe (seria, sklepy, DLC) przy błędzie ustawiają `incomplete`, a okno pokazuje „Spróbuj ponownie”. `components/ui/` to shadcn (alias `@/components/ui`).
 
 ### Model danych
 
@@ -85,6 +93,7 @@ Tag       { id, name (unique), items: MediaItem[] }
 - `Status`: `BACKLOG | IN_PROGRESS | COMPLETED | ABANDONED`
 - **Default status w `mediaRepository.create`**: `COMPLETED` dla `MOVIE`, `IN_PROGRESS` dla pozostałych typów (świadoma asymetria — film po obejrzeniu od razu jest "zakończony", reszta nie).
 - `metadata` (Json) trzyma typowo: `externalId`, `releaseDate`, `originalTitle`, `author`, `artist`, `description`, `pageCount`, `publisher`, `completedSeasons` (tablica numerów sezonów dla SERIES) — pola zależą od typu i nie są typowane przez Prisma. Zmiana kształtu = trzeba zaktualizować mapper i konsumentów ręcznie.
+- **Serial jest `COMPLETED` dopiero, gdy się zakończył (TMDB `Ended`/`Canceled`) i wszystkie sezony są obejrzane** — reguła w `core/series.ts`. Obejrzenie wszystkiego, co dotąd wyszło, zostawia go w `IN_PROGRESS`.
 - Tagi są auto-generowane przy `addToLibraryAction` (gatunki, platformy, reżyser + top 5 aktorów, autor książki) — przy edycji tej logiki sprawdź też endpointy w `app/api/admin/sync-*-tags`, które wstecznie dosypują tagi do istniejących rekordów.
 
 ### Domeny obrazów
