@@ -3,6 +3,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { MediaItem, MediaType, Prisma, PrismaClient, Status, Tag } from '@prisma/client';
 
 import { sortTimestamp } from '@/core/activity';
+import { type BookFormat, type BookMetadata, withBookFormat } from '@/core/book-format';
 
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL!,
@@ -229,6 +230,19 @@ export const mediaRepository = {
     return db.mediaItem.update({
       where: { id },
       data: { metadata },
+    });
+  },
+
+  // Format ksiazki (papier / ebook / null = bez oznaczenia) — jednym zapisem ustawia
+  // wybrany i zdejmuje drugi. Pozycje innego typu zostawia bez zmian.
+  setBookFormat: async (id: string, format: BookFormat | null) => {
+    const item = await db.mediaItem.findUnique({ where: { id } });
+    if (!item || item.type !== 'BOOK') return null;
+
+    const metadata = withBookFormat(item.metadata as BookMetadata | null, format);
+    return db.mediaItem.update({
+      where: { id },
+      data: { metadata: metadata as Prisma.InputJsonObject },
     });
   },
 };

@@ -7,6 +7,7 @@ import Fuse from 'fuse.js';
 import { FolderOpen } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { BOOK_FORMAT_KEYS, isBookFormat } from '@/core/book-format';
 import type { OrderEntry } from '@/core/reorder';
 import { UnifiedMediaItem } from '@/core/types/media';
 
@@ -43,10 +44,12 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [flagFilters, setFlagFilters] = useState<Record<string, 'yes' | 'no'>>({});
 
-  // Cykl filtra flagi: brak → 'yes' (z) → 'no' (bez) → brak
+  // Cykl filtra flagi: brak → 'yes' (z) → 'no' (bez) → brak.
+  // Papier i ebook sie wykluczaja, wiec wlaczenie jednego filtra wylacza drugi.
   const cycleFlagFilter = (key: string) => {
     setFlagFilters((prev) => {
       const next = { ...prev };
+      if (isBookFormat(key)) BOOK_FORMAT_KEYS.forEach((k) => delete next[k]);
       if (prev[key] === undefined) next[key] = 'yes';
       else if (prev[key] === 'yes') next[key] = 'no';
       else delete next[key];

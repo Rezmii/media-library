@@ -35,6 +35,7 @@ import { toast } from 'sonner';
 
 import { flagsForType } from '@/config/flags';
 
+import { type BookFormat, bookFormatOf } from '@/core/book-format';
 import { UnifiedMediaDetails, UnifiedMediaItem } from '@/core/types/media';
 
 import { cn } from '@/lib/utils';
@@ -49,6 +50,7 @@ import {
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 
+import { BookFormatControl } from './book-format-control';
 import { DeleteMediaButton } from './delete-media-button';
 import { FlagControl } from './flag-control';
 import { MediaBadge } from './media-badge';
@@ -109,6 +111,15 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
       setSavedNote(item.note || '');
     }
   }
+
+  // Format ksiazki zapisany w tym modalu. W wyszukiwarce `item` nie odswieza sie po
+  // zapisie, wiec bez tego ponowne otwarcie pokazaloby poprzedni wybor.
+  const [savedFormat, setSavedFormat] = useState<{
+    metadata: UnifiedMediaItem['metadata'];
+    format: BookFormat | null;
+  } | null>(null);
+  const bookFormat =
+    savedFormat?.metadata === item.metadata ? savedFormat.format : bookFormatOf(item.metadata);
 
   const [details, setDetails] = useState<UnifiedMediaDetails | null>(null);
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
@@ -525,16 +536,28 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
               {/* Niestandardowe kategorie (flagi) — klik przelacza */}
               {inLibrary && flagsForType(item.type).length > 0 && (
                 <div className="flex flex-wrap items-center gap-2">
-                  {flagsForType(item.type).map((def) => (
-                    <FlagControl
-                      key={def.key}
+                  {item.type === 'BOOK' ? (
+                    <BookFormatControl
+                      key={item.externalId}
                       itemId={item.externalId}
-                      type={item.type}
-                      def={def}
-                      initialActive={(item.metadata?.flags as Record<string, boolean>)?.[def.key] === true}
+                      initialFormat={bookFormat}
                       mode="chip"
+                      onSaved={(format) => setSavedFormat({ metadata: item.metadata, format })}
                     />
-                  ))}
+                  ) : (
+                    flagsForType(item.type).map((def) => (
+                      <FlagControl
+                        key={def.key}
+                        itemId={item.externalId}
+                        type={item.type}
+                        def={def}
+                        initialActive={
+                          (item.metadata?.flags as Record<string, boolean>)?.[def.key] === true
+                        }
+                        mode="chip"
+                      />
+                    ))
+                  )}
                 </div>
               )}
 

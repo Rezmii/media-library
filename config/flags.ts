@@ -1,4 +1,6 @@
-import { BookMarked, Ticket, Users, type LucideIcon } from 'lucide-react';
+import { BookMarked, Tablet, Ticket, Users, type LucideIcon } from 'lucide-react';
+
+import { type BookFormat, isBookFormat } from '@/core/book-format';
 
 // Niestandardowe "flagi" (kategorie) przypinane do pozycji per typ medium.
 // Przechowywane w metadata.flags: { [key]: true }. Brak klucza = flaga wylaczona.
@@ -37,10 +39,18 @@ export const MEDIA_FLAGS: FlagDef[] = [
   },
   {
     key: 'physical',
-    label: 'Wersja fizyczna',
-    labelNeg: 'Wersja cyfrowa',
-    description: 'Papierowa książka, a nie ebook.',
+    label: 'Papier',
+    labelNeg: 'Nie papier',
+    description: 'Czytana na papierze.',
     icon: BookMarked,
+    types: ['BOOK'],
+  },
+  {
+    key: 'ebook',
+    label: 'Ebook',
+    labelNeg: 'Nie ebook',
+    description: 'Czytana jako ebook.',
+    icon: Tablet,
     types: ['BOOK'],
   },
 ];
@@ -48,3 +58,8 @@ export const MEDIA_FLAGS: FlagDef[] = [
 export function flagsForType(type: string): FlagDef[] {
   return MEDIA_FLAGS.filter((f) => f.types.includes(type));
 }
+
+// Dwa formaty ksiazki (wykluczaja sie, patrz core/book-format.ts).
+export const BOOK_FORMATS = MEDIA_FLAGS.filter((f): f is FlagDef & { key: BookFormat } =>
+  isBookFormat(f.key)
+);

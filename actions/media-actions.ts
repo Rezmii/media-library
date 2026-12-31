@@ -5,6 +5,12 @@ import { revalidatePath } from 'next/cache';
 import { MediaType, Status } from '@prisma/client';
 import Fuse from 'fuse.js';
 
+import {
+  type BookFormat,
+  DEFAULT_BOOK_FORMAT,
+  isBookFormat,
+  withBookFormat,
+} from '@/core/book-format';
 import { mapDatabaseItemToUnified } from '@/core/mappers/media-mapper';
 import { UnifiedMediaDetails, UnifiedMediaItem } from '@/core/types/media';
 
@@ -215,7 +221,9 @@ export async function addToLibraryAction(item: UnifiedMediaItem) {
       type: item.type,
       coverUrl: item.coverUrl ?? undefined,
       metadata: {
-        ...item.metadata,
+        ...(item.type === 'BOOK'
+          ? withBookFormat(item.metadata, DEFAULT_BOOK_FORMAT)
+          : item.metadata),
         externalId: item.externalId,
         releaseDate: item.releaseDate,
       },
@@ -412,6 +420,22 @@ export async function toggleFlagAction(id: string, flagKey: string, value: boole
     return { success: true };
   } catch (error) {
     console.error('Błąd zapisu flagi:', error);
+    return { success: false };
+  }
+}
+
+// Papier albo ebook (null = bez oznaczenia).
+export async function setBookFormatAction(id: string, format: BookFormat | null) {
+  try {
+    if (format !== null && !isBookFormat(format)) return { success: false };
+
+    const updated = await mediaRepository.setBookFormat(id, format);
+    if (!updated) return { success: false };
+
+    revalidatePaths();
+    return { success: true };
+  } catch (error) {
+    console.error('Błąd zapisu formatu książki:', error);
     return { success: false };
   }
 }

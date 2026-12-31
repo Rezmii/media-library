@@ -10,12 +10,14 @@ import { toast } from 'sonner';
 
 import { flagsForType } from '@/config/flags';
 
+import { bookFormatOf } from '@/core/book-format';
 import { UnifiedMediaItem } from '@/core/types/media';
 
 import { cn } from '@/lib/utils';
 
 import { Button } from '@/components/ui/button';
 
+import { BookFormatControl } from './book-format-control';
 import { DeleteMediaButton } from './delete-media-button';
 import { FlagControl } from './flag-control';
 import { MediaBadge } from './media-badge';
@@ -176,18 +178,31 @@ export function MediaCard({ item, onAdd, isAdded = false }: MediaCardProps) {
         {item.status ? (
           <>
             <div className="absolute top-2 right-2 left-2 z-10 flex items-start justify-between">
-              <div className="flex items-center gap-1.5">
+              <div
+                className={cn(
+                  'flex gap-1.5',
+                  item.type === 'BOOK' ? 'items-start' : 'items-center'
+                )}
+              >
                 <MediaBadge type={item.type} />
-                {flagsForType(item.type).map((def) => (
-                  <FlagControl
-                    key={def.key}
+                {item.type === 'BOOK' ? (
+                  <BookFormatControl
                     itemId={item.externalId}
-                    type={item.type}
-                    def={def}
-                    initialActive={item.metadata?.flags?.[def.key] === true}
+                    initialFormat={bookFormatOf(item.metadata)}
                     mode="icon"
                   />
-                ))}
+                ) : (
+                  flagsForType(item.type).map((def) => (
+                    <FlagControl
+                      key={def.key}
+                      itemId={item.externalId}
+                      type={item.type}
+                      def={def}
+                      initialActive={item.metadata?.flags?.[def.key] === true}
+                      mode="icon"
+                    />
+                  ))
+                )}
               </div>
 
               <StatusSelector id={item.externalId} currentStatus={item.status} />
