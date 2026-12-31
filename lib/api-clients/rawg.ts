@@ -46,6 +46,8 @@ interface RawgDetailsResponse extends RawgSeriesGame {
   developers?: { name: string }[];
   stores?: { store: { id: number; name: string } }[] | null;
   description_raw?: string;
+  genres?: { name: string }[];
+  parent_platforms?: { platform: { name: string } }[];
 }
 
 const toSeriesPart = (game: RawgSeriesGame): SeriesPart => ({
@@ -139,6 +141,9 @@ export const rawgClient = {
       storeNames: Object.fromEntries(data.stores?.map((s) => [s.store.id, s.store.name]) ?? []),
       released: data.released ?? undefined,
       asSeriesPart: toSeriesPart(data),
+      // Tylko do tagow przy dodawaniu DLC
+      genres: data.genres?.map((g) => g.name) ?? [],
+      platforms: data.parent_platforms?.map((p) => p.platform.name) ?? [],
     };
   },
 

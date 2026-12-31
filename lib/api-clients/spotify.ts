@@ -133,6 +133,7 @@ export const spotifyClient = {
           releaseDate: album.release_date.split('-')[0],
           metadata: {
             artist: allArtists.join(', '),
+            artists: allArtists,
             totalTracks: album.total_tracks,
             spotifyUrl: album.external_urls.spotify,
             subtype: preciseType,
@@ -173,9 +174,13 @@ export const spotifyClient = {
     const artistId = album.artists[0]?.id;
     if (!artistId) return [];
 
-    const artist = await fetchJson<SpotifyArtistFull>('Spotify', `${BASE_URL}/artists/${artistId}`, {
-      headers,
-    });
+    const artist = await fetchJson<SpotifyArtistFull>(
+      'Spotify',
+      `${BASE_URL}/artists/${artistId}`,
+      {
+        headers,
+      }
+    );
     return (artist.genres || []).slice(0, 5);
   },
 };

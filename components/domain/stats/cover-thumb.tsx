@@ -2,7 +2,11 @@ import Image from 'next/image';
 
 import { Star } from 'lucide-react';
 
+import { coverUrl as sizedCoverUrl } from '@/lib/cover-url';
 import { cn } from '@/lib/utils';
+
+// Najszersza miniatura ma ok. 150 px, a ekran moze miec podwojna gestosc.
+const COVER_WIDTH = 310;
 
 interface CoverThumbProps {
   title: string;
@@ -19,7 +23,7 @@ export function CoverThumb({ title, coverUrl, rating, imageClassName, badge }: C
       <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-zinc-900 ring-1 ring-zinc-800">
         {coverUrl ? (
           <Image
-            src={coverUrl}
+            src={sizedCoverUrl(coverUrl, COVER_WIDTH)}
             alt={title}
             fill
             className={cn('object-cover', imageClassName)}

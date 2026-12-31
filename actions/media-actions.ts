@@ -13,6 +13,16 @@ import {
 } from '@/core/book-format';
 import { toSummaryMetadata } from '@/core/book-summary';
 import { mapDatabaseItemToUnified } from '@/core/mappers/media-mapper';
+import {
+  TagInput,
+  bookGenreTags,
+  creatorTags,
+  genreTags,
+  normalizeAuthor,
+  platformTags,
+  uniqueTags,
+  yearTags,
+} from '@/core/tags';
 import { SearchMediaResult, UnifiedMediaItem } from '@/core/types/media';
 
 import { googleBooksClient } from '@/lib/api-clients/google-books';
@@ -167,10 +177,12 @@ export async function searchMediaAction(
 
 // Nowa ksiazka dostaje domyslny format, streszczenie tylko swoj znacznik.
 function initialMetadata(item: UnifiedMediaItem, asSummary: boolean) {
-  if (item.type !== 'BOOK') return item.metadata;
-  return asSummary
-    ? toSummaryMetadata(item.metadata)
-    : withBookFormat(item.metadata, DEFAULT_BOOK_FORMAT);
+  // Hasla z katalogu sluza tylko do odczytania gatunkow, nie zapisujemy ich
+  const metadata = { ...item.metadata };
+  delete metadata.subjects;
+
+  if (item.type !== 'BOOK') return metadata;
+  return asSummary ? toSummaryMetadata(metadata) : withBookFormat(metadata, DEFAULT_BOOK_FORMAT);
 }
 
 // Opis, wydawca, strony i tlumacz. Gdy katalog nie odpowiada, ksiazka i tak sie dodaje,
@@ -185,40 +197,78 @@ async function loadBookMetadata({ externalId, title, metadata }: UnifiedMediaIte
   return incomplete ? known : { ...known, translators };
 }
 
+// Tagi nadawane przy dodawaniu. Zasady nazw i kategorii: core/tags.ts.
+async function collectAutoTags(item: UnifiedMediaItem): Promise<TagInput[]> {
+  const year = yearTags(item.releaseDate);
+  try {
+    return uniqueTags([...(await collectTypeTags(item)), ...year]);
+  } catch (error) {
+    // Brak odpowiedzi zewnetrznego API nie blokuje dodania pozycji
+    console.error('Nie udało się dobrać tagów przy dodawaniu:', error);
+    return year;
+  }
+}
+
+async function collectTypeTags(item: UnifiedMediaItem): Promise<TagInput[]> {
+  const { metadata } = item;
+
+  if (item.type === 'MOVIE' || item.type === 'SERIES') {
+    const details = await tmdbClient.getDetails(item.externalId, item.type);
+    return [
+      ...genreTags(details.genres, details.keywords),
+      ...creatorTags([
+        details.directors[0]?.name,
+        ...details.cast.slice(0, 5).map((actor) => actor.name),
+      ]),
+    ];
+  }
+
+  if (item.type === 'GAME') {
+    let genres: string[] = metadata.categories ?? [];
+    let platforms: string[] = metadata.platforms ?? [];
+    // DLC z okna gry przychodzi bez gatunkow i platform
+    if (genres.length === 0 || platforms.length === 0) {
+      const details = await rawgClient.getDetails(item.externalId).catch((error) => {
+        console.error('Nie udało się dobrać tagów z RAWG:', error);
+        return null; // zostaja tagi gry, do ktorej nalezy DLC
+      });
+      if (genres.length === 0) genres = details?.genres ?? [];
+      if (platforms.length === 0) platforms = details?.platforms ?? [];
+    }
+    const tags = [...genreTags(genres), ...platformTags(platforms)];
+    if (tags.length > 0 || !metadata.parentGameId) return tags;
+
+    const parentKey = `GAME:${metadata.parentGameId}`;
+    const parent = (await mediaRepository.getByLibraryKeys([parentKey])).get(parentKey);
+    return (parent?.tags ?? []).filter((t) => t.category === 'GENRE' || t.category === 'PLATFORM');
+  }
+
+  if (item.type === 'BOOK') {
+    // Tylko pierwszy autor: dalej Open Library dopisuje tlumaczy i warianty pisowni
+    const author: string | undefined = metadata.authors?.[0] ?? metadata.author;
+    return [
+      ...bookGenreTags(metadata.subjects ?? metadata.categories),
+      ...creatorTags([author && normalizeAuthor(author)]),
+    ];
+  }
+
+  // Album: osobny tag dla kazdego wykonawcy. Spotify rzadko podaje gatunki, wtedy
+  // bierzemy je z albumow tego wykonawcy, ktore juz sa w bibliotece.
+  const artists: string[] = metadata.artists ?? (metadata.artist ? [metadata.artist] : []);
+  const spotifyGenres = await spotifyClient.getAlbumGenres(item.externalId).catch((error) => {
+    console.error('Nie udało się dobrać gatunków ze Spotify:', error);
+    return [];
+  });
+  let genres = genreTags(spotifyGenres);
+  if (genres.length === 0 && artists[0]) {
+    genres = genreTags(await mediaRepository.getArtistGenres(artists[0]));
+  }
+  return [...genres, ...creatorTags(artists)];
+}
+
 // asSummary: tylko dla ksiazek — zapis jako streszczenie (patrz core/book-summary.ts).
 export async function addToLibraryAction(item: UnifiedMediaItem, asSummary = false) {
   try {
-    const autoTags: string[] = [];
-
-    if (item.metadata.platforms) autoTags.push(...item.metadata.platforms);
-    if (item.metadata.categories) autoTags.push(...item.metadata.categories);
-    if (item.metadata.originalType) autoTags.push(item.metadata.originalType);
-    if (item.releaseDate) autoTags.push(item.releaseDate);
-    if (item.type === 'ALBUM') {
-      if (item.metadata.artist) autoTags.push(item.metadata.artist);
-      try {
-        autoTags.push(...(await spotifyClient.getAlbumGenres(item.externalId)));
-      } catch (err) {
-        console.error('Warning: Nie udało się dociągnąć tagów ze Spotify przy dodawaniu', err);
-      }
-    }
-    if (item.type === 'MOVIE' || item.type === 'SERIES') {
-      try {
-        const details = await tmdbClient.getDetails(item.externalId, item.type);
-
-        details.genres.forEach((g) => autoTags.push(g));
-
-        if (details.directors[0]) autoTags.push(details.directors[0].name);
-
-        details.cast.slice(0, 5).forEach((actor) => autoTags.push(actor.name));
-      } catch (err) {
-        console.error('Warning: TMDB auto-tag failed', err);
-      }
-    }
-    if (item.type === 'BOOK' && item.metadata.author) {
-      autoTags.push(item.metadata.author);
-    }
-
     const created = await mediaRepository.create({
       title: item.title,
       type: item.type,
@@ -229,7 +279,7 @@ export async function addToLibraryAction(item: UnifiedMediaItem, asSummary = fal
         externalId: item.externalId,
         releaseDate: item.releaseDate,
       },
-      tags: autoTags,
+      tags: await collectAutoTags(item),
     });
 
     revalidatePaths();
@@ -280,11 +330,11 @@ export async function addTagAction(itemId: string, tagName: string) {
     const normalizedTag = tagName.trim();
     if (!normalizedTag) return { success: false };
 
-    await mediaRepository.addTag(itemId, normalizedTag);
+    const tag = await mediaRepository.addTag(itemId, normalizedTag);
 
     revalidatePaths();
 
-    return { success: true };
+    return { success: true, tag };
   } catch (error) {
     console.error('Błąd dodawania tagu:', error);
     return { success: false };

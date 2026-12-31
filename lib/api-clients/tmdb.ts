@@ -69,6 +69,8 @@ interface TmdbDetailsResponse {
   images?: {
     backdrops: TmdbImage[];
   };
+  // Filmy maja `keywords`, seriale `results`
+  keywords?: { keywords?: { name: string }[]; results?: { name: string }[] };
   videos?: { results: TmdbVideo[] };
   'watch/providers'?: {
     results: {
@@ -95,13 +97,15 @@ const SKIPPED_PROVIDERS = /Amazon Channel|with Ads/i;
 
 function mapProviders(...lists: (TmdbProvider[] | undefined)[]): WatchProvider[] {
   const byId = new Map<number, WatchProvider>();
-  lists.flatMap((list) => list ?? []).forEach((provider) => {
-    if (SKIPPED_PROVIDERS.test(provider.provider_name)) return;
-    byId.set(provider.provider_id, {
-      name: provider.provider_name,
-      logoUrl: `${LOGO_BASE_URL}${provider.logo_path}`,
+  lists
+    .flatMap((list) => list ?? [])
+    .forEach((provider) => {
+      if (SKIPPED_PROVIDERS.test(provider.provider_name)) return;
+      byId.set(provider.provider_id, {
+        name: provider.provider_name,
+        logoUrl: `${LOGO_BASE_URL}${provider.logo_path}`,
+      });
     });
-  });
   return [...byId.values()];
 }
 
@@ -234,7 +238,7 @@ export const tmdbClient = {
     // i zwraca pusto dla wiekszosci tytulow. "null" = backdropy bez tekstu (najlepsze).
     const data = await fetchJson<TmdbDetailsResponse>(
       'TMDB',
-      `${baseUrl}&language=pl-PL&append_to_response=credits,images,videos,watch/providers,translations&include_image_language=en,null&include_video_language=pl,en`
+      `${baseUrl}&language=pl-PL&append_to_response=credits,images,keywords,videos,watch/providers,translations&include_image_language=en,null&include_video_language=pl,en`
     );
 
     // Czesc tytulow nie ma polskiego opisu — wtedy bierzemy angielski.
@@ -243,6 +247,7 @@ export const tmdbClient = {
       data.translations?.translations.find((t) => t.iso_639_1 === 'en')?.data.overview;
 
     const genres = data.genres.map((g) => g.name);
+    const keywords = (data.keywords?.keywords ?? data.keywords?.results ?? []).map((k) => k.name);
 
     const cast = data.credits.cast.slice(0, 10).map((actor) => ({
       id: actor.id,
@@ -297,6 +302,7 @@ export const tmdbClient = {
         : undefined,
       description: description || undefined,
       genres,
+      keywords,
       cast,
       directors,
       runtime,

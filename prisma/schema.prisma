@@ -50,8 +50,18 @@ model MediaItem {
   tags        Tag[]
 }
 
+// Kategoria tagu: ustawiana przy zapisie, bo z samej nazwy nie da sie jej poznac
+enum TagCategory {
+  GENRE    // Gatunek, tematyka
+  CREATOR  // Aktor, rezyser, autor, wykonawca
+  PLATFORM // Platforma gry
+  YEAR     // Rok premiery
+  OTHER    // Reszta, np. tagi dopisane recznie
+}
+
 model Tag {
-  id    String      @id @default(uuid())
-  name  String      @unique
-  items MediaItem[] 
+  id       String      @id @default(uuid())
+  name     String      @unique
+  category TagCategory @default(OTHER)
+  items    MediaItem[]
 }

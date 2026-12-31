@@ -5,10 +5,9 @@ import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 
 import { toggleFavoriteAction } from '@/actions/media-actions';
+import { flagsForType } from '@/config/flags';
 import { Check, Clock, Heart, Loader2, Plus, ScrollText, Star } from 'lucide-react';
 import { toast } from 'sonner';
-
-import { flagsForType } from '@/config/flags';
 
 import { bookFormatOf } from '@/core/book-format';
 import { isSummary } from '@/core/book-summary';

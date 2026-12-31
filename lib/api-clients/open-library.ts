@@ -113,8 +113,11 @@ export const openLibraryClient = {
         releaseDate: doc.first_publish_year?.toString(),
         metadata: {
           author: doc.author_name?.join(', ') || 'Nieznany autor',
+          authors: doc.author_name ?? [],
           pageCount: doc.number_of_pages_median,
           categories: categories,
+          // Wiecej hasel niz w categories — z nich czytamy gatunki przy dodawaniu
+          subjects: doc.subject?.slice(0, 60) ?? [],
           openLibraryRating: rating,
           ratingsCount: doc.ratings_count,
           language: isPolish ? 'pl' : doc.language?.[0],

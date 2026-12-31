@@ -1,4 +1,4 @@
-import { MediaType, Status } from '@prisma/client';
+import { MediaType, Status, TagCategory } from '@prisma/client';
 
 export interface UnifiedMediaItem {
   externalId: string;
@@ -20,6 +20,8 @@ export interface UnifiedMediaItem {
   rating?: number | null;
 
   tags: string[];
+  // Kategorie tagow, w tej samej kolejnosci co `tags` (tylko pozycje z biblioteki)
+  tagCategories?: TagCategory[];
 
   // Tylko wyniki wyszukiwania / DLC: rekord z biblioteki, gdy pozycja juz w niej jest
   // (modal szczegolow edytuje wtedy ten rekord, z ID z bazy).

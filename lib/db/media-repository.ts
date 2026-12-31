@@ -5,6 +5,7 @@ import { MediaItem, MediaType, Prisma, PrismaClient, Status, Tag } from '@prisma
 import { sortTimestamp } from '@/core/activity';
 import { type BookFormat, type BookMetadata, withBookFormat } from '@/core/book-format';
 import { isSummary, toBookMetadata } from '@/core/book-summary';
+import { TagInput, manualTagCategory } from '@/core/tags';
 import type { MediaTexts } from '@/core/types/media';
 
 const adapter = new PrismaPg({
@@ -30,9 +31,31 @@ export type CreateMediaInput = {
   type: MediaType;
   coverUrl?: string;
   metadata?: Record<string, any>;
-  tags?: string[];
+  tags?: TagInput[];
   createdAt?: Date;
 };
+
+// Tag dopisany kiedys recznie ma kategorie OTHER; gdy to samo haslo przychodzi z API,
+// znamy juz jego prawdziwa kategorie.
+async function promoteManualTags(tags: TagInput[]) {
+  const categories = [...new Set(tags.map((tag) => tag.category))].filter((c) => c !== 'OTHER');
+  await Promise.all(
+    categories.map((category) =>
+      db.tag.updateMany({
+        where: {
+          category: 'OTHER',
+          name: { in: tags.filter((tag) => tag.category === category).map((tag) => tag.name) },
+        },
+        data: { category },
+      })
+    )
+  );
+}
+
+// Tag bez zadnej pozycji nie jest nigdzie widoczny, wiec znika razem z ostatnia
+async function deleteUnusedTags(names: string[]) {
+  await db.tag.deleteMany({ where: { name: { in: names }, items: { none: {} } } });
+}
 
 export const mediaRepository = {
   // Streszczenia ksiazek — jedyne miejsce, ktore je zwraca jako liste.
@@ -123,6 +146,7 @@ export const mediaRepository = {
       : data.type === 'MOVIE'
         ? Status.COMPLETED
         : Status.IN_PROGRESS;
+    await promoteManualTags(data.tags ?? []);
     return await db.mediaItem.create({
       data: {
         title: data.title,
@@ -133,8 +157,8 @@ export const mediaRepository = {
         createdAt: data.createdAt,
         tags: {
           connectOrCreate: data.tags?.map((tag) => ({
-            where: { name: tag },
-            create: { name: tag },
+            where: { name: tag.name },
+            create: { name: tag.name, category: tag.category },
           })),
         },
       },
@@ -184,22 +208,43 @@ export const mediaRepository = {
     });
   },
 
-  addTag: async (mediaId: string, tagName: string) => {
-    return db.mediaItem.update({
+  // Zwraca nazwe zapisanego tagu: "horror" podpina istniejacy "Horror" zamiast
+  // tworzyc drugi tag rozniacy sie wielkoscia liter.
+  addTag: async (mediaId: string, tagName: string): Promise<string> => {
+    const existing =
+      (await db.tag.findUnique({ where: { name: tagName } })) ??
+      (await db.tag.findFirst({ where: { name: { equals: tagName, mode: 'insensitive' } } }));
+    const name = existing?.name ?? tagName;
+
+    await db.mediaItem.update({
       where: { id: mediaId },
       data: {
         tags: {
           connectOrCreate: {
-            where: { name: tagName },
-            create: { name: tagName },
+            where: { name },
+            create: { name, category: manualTagCategory(name) },
           },
         },
       },
     });
+    return name;
+  },
+
+  // Gatunki, ktore ma wiekszosc albumow danego wykonawcy w bibliotece
+  getArtistGenres: async (artist: string): Promise<string[]> => {
+    const albums = await db.mediaItem.findMany({
+      where: { type: 'ALBUM', tags: { some: { name: artist, category: 'CREATOR' } } },
+      select: { tags: { where: { category: 'GENRE' }, select: { name: true } } },
+    });
+    const counts = new Map<string, number>();
+    albums.forEach((album) =>
+      album.tags.forEach(({ name }) => counts.set(name, (counts.get(name) ?? 0) + 1))
+    );
+    return [...counts].filter(([, count]) => count * 2 > albums.length).map(([name]) => name);
   },
 
   removeTag: async (mediaId: string, tagName: string) => {
-    return db.mediaItem.update({
+    const item = await db.mediaItem.update({
       where: { id: mediaId },
       data: {
         tags: {
@@ -207,12 +252,17 @@ export const mediaRepository = {
         },
       },
     });
+    await deleteUnusedTags([tagName]);
+    return item;
   },
 
   delete: async (id: string) => {
-    return db.mediaItem.delete({
+    const item = await db.mediaItem.delete({
       where: { id },
+      include: { tags: true },
     });
+    await deleteUnusedTags(item.tags.map((tag) => tag.name));
+    return item;
   },
 
   toggleFavorite: async (id: string, isFavorite: boolean) => {

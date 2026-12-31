@@ -92,7 +92,7 @@ Wydawca, strony, tłumacz i opis dochodzą przy dodawaniu i w oknie, nie przy wy
 ```
 MediaItem { id, type: MediaType, status: Status, title, coverUrl?,
             rating?, note?, isFavorite, metadata: Json?, tags: Tag[] }
-Tag       { id, name (unique), items: MediaItem[] }
+Tag       { id, name (unique), category: TagCategory, items: MediaItem[] }
 ```
 
 - `MediaType`: `GAME | MOVIE | SERIES | BOOK | ALBUM`
@@ -102,7 +102,7 @@ Tag       { id, name (unique), items: MediaItem[] }
 - `metadata.flags` trzyma oznaczenia z `config/flags.ts` (np. `inCinema`). Format książki to `physical` albo `ebook`, nigdy oba: zapis tylko przez `setBookFormatAction` (`core/book-format.ts`), brak obu = nieoznaczona. Nowa książka dostaje `ebook` w `addToLibraryAction`.
 - Streszczenie książki to `BOOK` z `metadata.summary: true` (`core/book-summary.ts`). `mediaRepository.getAll` pomija streszczenia, zwraca je tylko `getSummaries`; `getLibraryKeys` i `getByLibraryKeys` je zawierają, bo wyszukiwarka oznacza „masz streszczenie”. Nowe zapytanie, które omija `getAll`, musi je odfiltrować samo.
 - **Serial jest `COMPLETED` dopiero, gdy się zakończył (TMDB `Ended`/`Canceled`) i wszystkie sezony są obejrzane** — reguła w `core/series.ts`. Obejrzenie wszystkiego, co dotąd wyszło, zostawia go w `IN_PROGRESS`.
-- Tagi są auto-generowane przy `addToLibraryAction` (gatunki, platformy, reżyser + top 5 aktorów, autor książki) — przy edycji tej logiki sprawdź też endpointy w `app/api/admin/sync-*-tags`, które wstecznie dosypują tagi do istniejących rekordów.
+- **Tagi:** kategoria (`Tag.category`: gatunek, twórca, platforma, rok, inne) jest w bazie i z niej grupuje filtr; nie zgaduj jej z nazwy. Wszystkie zasady nazw są w `core/tags.ts`: jeden polski słownik gatunków dla wszystkich typów („Action” z RAWG i „Akcja” z TMDB to ten sam tag), podział „Sci-Fi & Fantasy”, gatunki książek z haseł Open Library. Nowe źródło albo gatunek → dopisz tam. Tagi dobiera `collectAutoTags` w `actions/media-actions.ts`; tag bez żadnej pozycji jest usuwany razem z ostatnią. Prośba o wyczyszczenie tagów → `docs/porzadki-w-tagach.md` (gotowy skrypt `scripts/tags.mjs`).
 
 ### Szybkość — zasady
 
