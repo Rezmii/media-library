@@ -6,6 +6,8 @@ import { deleteMediaAction } from '@/actions/media-actions';
 import { Loader2, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import type { Shelf } from '@/core/shelf';
+
 import { cn } from '@/lib/utils';
 
 import {
@@ -24,16 +26,29 @@ import { Button } from '@/components/ui/button';
 interface DeleteMediaButtonProps {
   id: string;
   title: string;
-  isSummary?: boolean; // streszczenie nie ma oceny ani notatki
+  shelf?: Shelf;
   className?: string;
   size?: 'default' | 'sm' | 'lg' | 'icon';
   onSuccess?: () => void;
 }
 
+const DELETED_FROM: Record<Shelf, string> = {
+  library: 'z biblioteki',
+  summaries: 'ze streszczeń',
+  wishlist: 'z listy Do sprawdzenia',
+};
+
+// Streszczenie nie ma oceny ani notatki; pozycja przeniesiona z biblioteki moze miec obie.
+const DELETED_REVIEW: Record<Shelf, string> = {
+  library: 'Twoje notatki i ocena również zostaną usunięte.',
+  summaries: '',
+  wishlist: 'Notatka i ocena, jeśli je ma, również zostaną usunięte.',
+};
+
 export function DeleteMediaButton({
   id,
   title,
-  isSummary = false,
+  shelf = 'library',
   className,
   size = 'icon',
   onSuccess,
@@ -49,7 +64,7 @@ export function DeleteMediaButton({
 
     if (result.success) {
       toast.success('Element usunięty', {
-        description: `Usunięto "${title}" ${isSummary ? 'ze streszczeń' : 'z biblioteki'}.`,
+        description: `Usunięto "${title}" ${DELETED_FROM[shelf]}.`,
       });
       if (onSuccess) onSuccess();
     } else {
@@ -73,7 +88,7 @@ export function DeleteMediaButton({
           ) : (
             <Trash2 className="h-4 w-4" />
           )}
-          {isSummary && 'Usuń'}
+          {shelf !== 'library' && 'Usuń'}
         </Button>
       </AlertDialogTrigger>
 
@@ -81,9 +96,7 @@ export function DeleteMediaButton({
         <AlertDialogHeader>
           <AlertDialogTitle>Czy na pewno usunąć?</AlertDialogTitle>
           <AlertDialogDescription>
-            {isSummary
-              ? `Trwale usuniesz "${title}" ze streszczeń.`
-              : `Trwale usuniesz "${title}" ze swojej biblioteki. Twoje notatki i ocena również zostaną usunięte.`}
+            {`Trwale usuniesz "${title}" ${DELETED_FROM[shelf]}. ${DELETED_REVIEW[shelf]}`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

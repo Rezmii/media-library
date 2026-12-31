@@ -53,7 +53,7 @@ External APIs → lib/api-clients/* → actions/media-actions.ts (server actions
 ```
 
 - **`lib/db/media-repository.ts`** — jedyne miejsce dotykające Prismy. Eksportuje singleton `db` (cache na `globalThis` dla dev) używający adaptera `@prisma/adapter-pg`. Wszystkie inne moduły wołają `mediaRepository.*`, nie `db.*`.
-- **`actions/media-actions.ts`** — wszystkie mutacje (`'use server'`). Każda mutacja kończy się `revalidatePaths()` która ręcznie odświeża `/`, `/games`, `/movies`, `/series`, `/books`, `/music`. Dodając nową stronę z biblioteką trzeba dopisać ścieżkę w tej helperce.
+- **`actions/media-actions.ts`** — wszystkie mutacje (`'use server'`). Każda mutacja kończy się `revalidatePaths()` która ręcznie odświeża `/`, `/games`, `/movies`, `/series`, `/books`, `/music`, `/wishlist`. Dodając nową stronę z biblioteką trzeba dopisać ścieżkę w tej helperce.
 - **`core/mappers/media-mapper.ts`** — `mapDatabaseItemToUnified` to jedyna droga z DB do UI. Strony RSC wołają `mediaRepository.getAll(...)` i mapują wynik przez ten mapper przed przekazaniem do komponentów.
 - **`core/types/media.ts`** — `UnifiedMediaItem` (kształt używany przez cały frontend) i `UnifiedMediaDetails` (dociągane on-demand szczegóły dla MOVIE/SERIES/ALBUM).
 
@@ -89,7 +89,7 @@ Wydawca, strony, tłumacz i opis dochodzą przy dodawaniu i w oknie, nie przy wy
 
 **Ctrl+K** (`components/domain/library-search/`, w `app/layout.tsx`): spis biblioteki z `GET /api/library`, dopasowanie w `core/library-search.ts`, pełny rekord z `GET /api/media/[id]`. Okna szczegółów otwiera przez `defaultOpen`, bez karty.
 
-**Panel po ukończeniu** (`components/domain/quick-review/`, też w layoucie, bo karta po ukończeniu zmienia miejsce): pokazuje się, gdy `StatusSelector` dostał `reviewItem`, czyli na karcie, nie w oknie. `updateMediaDetailsAction` zapisuje tylko podane pola — panel nie może nadpisać tego, co zmieniono w oknie.
+**Panel po ukończeniu** (`components/domain/quick-review/`, też w layoucie, bo karta po ukończeniu zmienia miejsce): pokazuje się, gdy zmiana statusu ma `review` (karta w bibliotece i „Do sprawdzenia”, nie okno pozycji z biblioteki), oraz po dodaniu pozycji od razu ukończonej (film). Nad oknem dialogowym działa tylko tam, gdzie jest `<QuickReviewSlot />`. `updateMediaDetailsAction` zapisuje tylko podane pola — panel nie może nadpisać tego, co zmieniono w oknie.
 
 ### Model danych
 
@@ -101,9 +101,11 @@ Tag       { id, name (unique), category: TagCategory, items: MediaItem[] }
 
 - `MediaType`: `GAME | MOVIE | SERIES | BOOK | ALBUM`
 - `Status`: `BACKLOG | IN_PROGRESS | COMPLETED | ABANDONED`
-- **Default status w `mediaRepository.create`**: `COMPLETED` dla `MOVIE`, `IN_PROGRESS` dla pozostałych typów (świadoma asymetria — film po obejrzeniu od razu jest "zakończony", reszta nie).
+- **Default status przy dodaniu do biblioteki** (`core/shelf.ts`): `COMPLETED` dla `MOVIE`, `IN_PROGRESS` dla pozostałych typów (świadoma asymetria — film po obejrzeniu od razu jest "zakończony", reszta nie).
 - `metadata` (Json) trzyma typowo: `externalId`, `releaseDate`, `originalTitle`, `author`, `artist`, `description`, `pageCount`, `publisher`, `translators`, `completedSeasons` (tablica numerów sezonów dla SERIES) — pola zależą od typu i nie są typowane przez Prisma. Zmiana kształtu = trzeba zaktualizować mapper i konsumentów ręcznie.
 - `metadata.flags` trzyma oznaczenia z `config/flags.ts` (np. `inCinema`). Format książki to `physical` albo `ebook`, nigdy oba: zapis tylko przez `setBookFormatAction` (`core/book-format.ts`), brak obu = nieoznaczona. Nowa książka dostaje `ebook` w `addToLibraryAction`.
+- **Lista „Do sprawdzenia” (`/wishlist`) to pozycje ze statusem `BACKLOG`** („Chcę zagrać / obejrzeć / …”). Nie są częścią biblioteki: `getAll` je pomija, więc nie ma ich w licznikach, statystykach, dzienniku ani ulubionych; zwraca je tylko `getWishlist`. Streszczenia też mają w bazie `BACKLOG`, dlatego o przynależności decyduje `shelfOf` z `core/shelf.ts`, nie sam status. „Masz” przy serii liczy `getLibraryKeys({ ownedOnly: true })`.
+- Kolejność na liście to `orderAt` (jak przeciąganie w bibliotece), osobno dla każdego medium; nowa pozycja staje na końcu. Wyjście z listy ustawia `createdAt` na teraz i czyści `orderAt`. Zmianę statusu z ekranu rób przez `useStatusChange` (panel, powiadomienie, „Cofnij”).
 - Streszczenie książki to `BOOK` z `metadata.summary: true` (`core/book-summary.ts`). `mediaRepository.getAll` pomija streszczenia, zwraca je tylko `getSummaries`; `getLibraryKeys` i `getByLibraryKeys` je zawierają, bo wyszukiwarka oznacza „masz streszczenie”. Nowe zapytanie, które omija `getAll`, musi je odfiltrować samo.
 - **Serial jest `COMPLETED` dopiero, gdy się zakończył (TMDB `Ended`/`Canceled`) i wszystkie sezony są obejrzane** — reguła w `core/series.ts`. Obejrzenie wszystkiego, co dotąd wyszło, zostawia go w `IN_PROGRESS`.
 - **Tagi:** kategoria (`Tag.category`: gatunek, twórca, platforma, rok, inne) jest w bazie i z niej grupuje filtr; nie zgaduj jej z nazwy. Wszystkie zasady nazw są w `core/tags.ts`: jeden polski słownik gatunków dla wszystkich typów („Action” z RAWG i „Akcja” z TMDB to ten sam tag), podział „Sci-Fi & Fantasy”, gatunki książek z haseł Open Library. Nowe źródło albo gatunek → dopisz tam. Tagi dobiera `collectAutoTags` w `actions/media-actions.ts`; tag bez żadnej pozycji jest usuwany razem z ostatnią. Prośba o wyczyszczenie tagów → `docs/porzadki-w-tagach.md` (gotowy skrypt `scripts/tags.mjs`).

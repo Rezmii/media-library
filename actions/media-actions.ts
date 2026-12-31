@@ -13,6 +13,7 @@ import {
 } from '@/core/book-format';
 import { toSummaryMetadata } from '@/core/book-summary';
 import { mapDatabaseItemToUnified } from '@/core/mappers/media-mapper';
+import type { Shelf } from '@/core/shelf';
 import {
   TagInput,
   bookGenreTags,
@@ -31,7 +32,7 @@ import { rawgClient } from '@/lib/api-clients/rawg';
 import { spotifyClient } from '@/lib/api-clients/spotify';
 import { tmdbClient } from '@/lib/api-clients/tmdb';
 import { getBookData } from '@/lib/book-data';
-import { mediaRepository } from '@/lib/db/media-repository';
+import { type StatusSnapshot, mediaRepository } from '@/lib/db/media-repository';
 
 function revalidatePaths() {
   revalidatePath('/');
@@ -42,6 +43,7 @@ function revalidatePaths() {
   revalidatePath('/music');
   revalidatePath('/favorites');
   revalidatePath('/stats');
+  revalidatePath('/wishlist');
 }
 
 // Klucz: `${type}:${externalId}`. Compound key bo TMDB ma osobne przestrzenie ID
@@ -176,13 +178,15 @@ export async function searchMediaAction(
 }
 
 // Nowa ksiazka dostaje domyslny format, streszczenie tylko swoj znacznik.
-function initialMetadata(item: UnifiedMediaItem, asSummary: boolean) {
+function initialMetadata(item: UnifiedMediaItem, shelf: Shelf) {
   // Hasla z katalogu sluza tylko do odczytania gatunkow, nie zapisujemy ich
   const metadata = { ...item.metadata };
   delete metadata.subjects;
 
   if (item.type !== 'BOOK') return metadata;
-  return asSummary ? toSummaryMetadata(metadata) : withBookFormat(metadata, DEFAULT_BOOK_FORMAT);
+  return shelf === 'summaries'
+    ? toSummaryMetadata(metadata)
+    : withBookFormat(metadata, DEFAULT_BOOK_FORMAT);
 }
 
 // Opis, wydawca, strony i tlumacz. Gdy katalog nie odpowiada, ksiazka i tak sie dodaje,
@@ -266,15 +270,16 @@ async function collectTypeTags(item: UnifiedMediaItem): Promise<TagInput[]> {
   return [...genres, ...creatorTags(artists)];
 }
 
-// asSummary: tylko dla ksiazek — zapis jako streszczenie (patrz core/book-summary.ts).
-export async function addToLibraryAction(item: UnifiedMediaItem, asSummary = false) {
+// shelf: gdzie pozycja ma trafic (patrz core/shelf.ts); `summaries` tylko dla ksiazek.
+export async function addToLibraryAction(item: UnifiedMediaItem, shelf: Shelf = 'library') {
   try {
     const created = await mediaRepository.create({
       title: item.title,
       type: item.type,
+      shelf,
       coverUrl: item.coverUrl ?? undefined,
       metadata: {
-        ...initialMetadata(item, asSummary),
+        ...initialMetadata(item, shelf),
         ...(item.type === 'BOOK' && (await loadBookMetadata(item))),
         externalId: item.externalId,
         releaseDate: item.releaseDate,
@@ -295,16 +300,27 @@ export async function addToLibraryAction(item: UnifiedMediaItem, asSummary = fal
 
 export async function updateStatusAction(id: string, status: Status) {
   try {
-    // Data ukonczenia (completedAt) jest ustawiana/czyszczona w repo na
-    // podstawie statusu. createdAt zostaje nietkniete.
-    await mediaRepository.updateStatus(id, status);
+    // Daty (ukonczenia, porzucenia, dodania) ustawia repo na podstawie statusu.
+    const { item, previous } = await mediaRepository.updateStatus(id, status);
 
     revalidatePaths();
 
-    return { success: true };
+    return { success: true, item: mapDatabaseItemToUnified(item), previous };
   } catch (error) {
     console.error('Błąd zmiany statusu:', error);
     return { success: false, error: 'Nie udało się zmienić statusu' };
+  }
+}
+
+// "Cofnij" po zmianie statusu: przywraca tez daty i miejsce na liscie.
+export async function restoreStatusAction(id: string, previous: StatusSnapshot) {
+  try {
+    const item = await mediaRepository.restoreStatus(id, previous);
+    revalidatePaths();
+    return { success: true, item: mapDatabaseItemToUnified(item) };
+  } catch (error) {
+    console.error('Błąd cofania zmiany statusu:', error);
+    return { success: false };
   }
 }
 

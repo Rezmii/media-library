@@ -5,12 +5,13 @@ import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 
 import { toggleFavoriteAction } from '@/actions/media-actions';
+import { secondaryAddOptions } from '@/config/add-options';
 import { flagsForType } from '@/config/flags';
-import { Check, Clock, Heart, Plus, ScrollText, Star } from 'lucide-react';
+import { Check, Clock, Heart, Plus, Star } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { bookFormatOf } from '@/core/book-format';
-import { isSummary } from '@/core/book-summary';
+import { type Shelf, shelfOf } from '@/core/shelf';
 import { UnifiedMediaItem } from '@/core/types/media';
 
 import { coverLoader } from '@/lib/cover-url';
@@ -26,8 +27,8 @@ import { StatusSelector } from './status-selector';
 
 interface MediaCardProps {
   item: UnifiedMediaItem;
-  onAdd?: (item: UnifiedMediaItem) => void;
-  onAddSummary?: (item: UnifiedMediaItem) => void; // poboczna opcja, tylko ksiazki
+  onAdd?: (item: UnifiedMediaItem, shelf: Shelf) => void;
+  addShelf?: Shelf; // dokad dodaje "+"
   isAdded?: boolean;
 }
 
@@ -39,7 +40,8 @@ const RATING_BADGE_WIDTH = 38;
 const CARD_SIZES =
   '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, (max-width: 1535px) 25vw, 272px';
 
-export function MediaCard({ item, onAdd, onAddSummary, isAdded = false }: MediaCardProps) {
+export function MediaCard({ item, onAdd, addShelf = 'library', isAdded = false }: MediaCardProps) {
+  const addedShelf = isAdded && item.libraryItem ? shelfOf(item.libraryItem) : 'library';
   const [isFavorite, setIsFavorite] = useState(item.isFavorite || false);
 
   // Ta sama pozycja moze byc na ekranie w kilku miejscach — przejmujemy wartosc
@@ -147,12 +149,15 @@ export function MediaCard({ item, onAdd, onAddSummary, isAdded = false }: MediaC
           </div>
         )}
         {/* Badge szacowanego czasu gry (RAWG playtime). Widoczny domyslnie,
-            chowa sie na hover, zeby ustapic przyciskowi usuwania w tym rogu. */}
-        {item.type === 'GAME' && Number(item.metadata?.playtime) > 0 && (
-          <div className="absolute right-2 bottom-2 z-10 flex items-center gap-1 rounded-full border border-white/10 bg-black/70 px-2 py-1 text-xs font-medium text-zinc-200 shadow-sm backdrop-blur-md transition-opacity duration-200 group-hover:opacity-0">
-            <Clock className="h-3 w-3 text-zinc-400" />~{item.metadata.playtime}h
-          </div>
-        )}
+            chowa sie na hover, zeby ustapic przyciskowi usuwania w tym rogu.
+            Podpis "Na liscie do sprawdzenia" zajmuje to samo miejsce na stale. */}
+        {item.type === 'GAME' &&
+          addedShelf === 'library' &&
+          Number(item.metadata?.playtime) > 0 && (
+            <div className="absolute right-2 bottom-2 z-10 flex items-center gap-1 rounded-full border border-white/10 bg-black/70 px-2 py-1 text-xs font-medium text-zinc-200 shadow-sm backdrop-blur-md transition-opacity duration-200 group-hover:opacity-0">
+              <Clock className="h-3 w-3 text-zinc-400" />~{item.metadata.playtime}h
+            </div>
+          )}
 
         {!item.status && (
           <div
@@ -171,32 +176,37 @@ export function MediaCard({ item, onAdd, onAddSummary, isAdded = false }: MediaC
                 )}
                 onClick={(e) => {
                   e.stopPropagation();
-                  if (!isAdded) onAdd(item);
+                  if (!isAdded) onAdd(item, addShelf);
                 }}
                 disabled={isAdded}
               >
                 {isAdded ? <Check className="h-6 w-6" /> : <Plus className="h-6 w-6" />}
               </Button>
             )}
-            {isAdded && isSummary(item.libraryItem?.metadata) && (
+            {addedShelf !== 'library' && (
               <span className="absolute inset-x-3 bottom-3 rounded-md bg-zinc-900 py-1.5 text-center text-sm font-medium text-zinc-200">
-                Masz streszczenie
+                {addedShelf === 'summaries' ? 'Masz streszczenie' : 'Na liście do sprawdzenia'}
               </span>
             )}
-            {/* Na ekranach dotykowych ta opcja jest w oknie szczegolow */}
-            {onAddSummary && item.type === 'BOOK' && !isAdded && (
-              <Button
-                size="sm"
-                variant="secondary"
-                className="absolute inset-x-3 bottom-3 gap-2 border border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800 [@media(hover:none)]:hidden"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onAddSummary(item);
-                }}
-              >
-                <ScrollText className="h-4 w-4" aria-hidden="true" />
-                Jako streszczenie
-              </Button>
+            {/* Na ekranach dotykowych te opcje sa w oknie szczegolow */}
+            {onAdd && !isAdded && (
+              <div className="absolute inset-x-3 bottom-3 flex flex-col gap-1.5 [@media(hover:none)]:hidden">
+                {secondaryAddOptions(item.type, addShelf).map(({ shelf, label, icon: Icon }) => (
+                  <Button
+                    key={shelf}
+                    size="sm"
+                    variant="secondary"
+                    className="gap-2 border border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onAdd(item, shelf);
+                    }}
+                  >
+                    <Icon className="h-4 w-4" aria-hidden="true" />
+                    {label}
+                  </Button>
+                ))}
+              </div>
             )}
           </div>
         )}
@@ -231,7 +241,7 @@ export function MediaCard({ item, onAdd, onAddSummary, isAdded = false }: MediaC
                 )}
               </div>
 
-              <StatusSelector id={item.externalId} currentStatus={item.status} reviewItem={item} />
+              <StatusSelector item={{ ...item, status: item.status }} review />
             </div>
             <div
               className="absolute bottom-2 left-2 z-20 transition-opacity duration-200"

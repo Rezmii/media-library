@@ -1,6 +1,6 @@
 import Image from 'next/image';
 
-import { STATUSES } from '@/config/statuses';
+import { statusLabel } from '@/config/statuses';
 import { Loader2 } from 'lucide-react';
 
 import type { LibraryEntry } from '@/core/library-search';
@@ -20,7 +20,7 @@ interface LibrarySearchRowProps {
 export function LibrarySearchRow({ entry, loading, onSelect }: LibrarySearchRowProps) {
   const originalTitle = entry.originalTitle === entry.title ? null : entry.originalTitle;
   const details = [
-    entry.isSummary ? 'Streszczenie' : STATUSES[entry.status].label,
+    entry.isSummary ? 'Streszczenie' : statusLabel(entry.status, entry.type),
     entry.releaseDate,
     entry.creator || originalTitle,
   ].filter(Boolean);

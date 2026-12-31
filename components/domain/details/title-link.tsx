@@ -31,7 +31,7 @@ export function TitleLink({ item, trailerUrl }: TitleLinkProps) {
   if (!url) return null;
 
   return (
-    <Button asChild variant="outline" className="gap-2">
+    <Button asChild variant="outline" size="sm" className="gap-2 text-zinc-300">
       <a href={url} target="_blank" rel="noopener noreferrer">
         <Icon className="h-4 w-4" aria-hidden="true" />
         {label}

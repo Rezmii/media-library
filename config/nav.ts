@@ -1,6 +1,7 @@
 import {
   BarChart3,
   BookOpen,
+  Bookmark,
   Disc,
   Film,
   Gamepad2,
@@ -42,6 +43,11 @@ export const navItems = [
         title: 'Muzyka',
         href: '/music',
         icon: Disc,
+      },
+      {
+        title: 'Do sprawdzenia',
+        href: '/wishlist',
+        icon: Bookmark,
       },
       {
         title: 'Ulubione',

@@ -6,6 +6,7 @@ import { sortTimestamp } from '@/core/activity';
 import { type BookFormat, type BookMetadata, withBookFormat } from '@/core/book-format';
 import { isSummary, toBookMetadata } from '@/core/book-summary';
 import type { LibraryEntry } from '@/core/library-search';
+import { type Shelf, defaultStatus, shelfOf } from '@/core/shelf';
 import { TagInput, manualTagCategory } from '@/core/tags';
 import type { MediaTexts, ReviewChanges } from '@/core/types/media';
 
@@ -30,6 +31,7 @@ if (process.env.NODE_ENV !== 'production') globalForPrisma.prisma = db;
 export type CreateMediaInput = {
   title: string;
   type: MediaType;
+  shelf: Shelf;
   coverUrl?: string;
   metadata?: Record<string, any>;
   tags?: TagInput[];
@@ -58,6 +60,32 @@ async function deleteUnusedTags(names: string[]) {
   await db.tag.deleteMany({ where: { name: { in: names }, items: { none: {} } } });
 }
 
+// Sortowanie malejaco po sortTimestamp (patrz core/activity.ts):
+// - recznie przeciagnieta pozycja -> orderAt,
+// - w przeciwnym razie max(createdAt, completedAt, lastProgressAt).
+// Ukonczenie / nowy sezon czyszcza orderAt, wiec i tak wypychaja na gore.
+// Edycje (ulubione/ocena/notatka) nie ruszaja zadnej z tych dat.
+// Drugorzedny klucz: stabilne id (UUID), malejaco.
+function byActivity(a: MediaItem, b: MediaItem): number {
+  const diff = sortTimestamp(b) - sortTimestamp(a);
+  if (diff !== 0) return diff;
+  return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+}
+
+const WISHLIST_GAP_MS = 1000;
+
+// Nowa pozycja staje na koncu swojej listy "Do sprawdzenia"
+async function endOfWishlist(type: MediaType): Promise<Date> {
+  const last = (await mediaRepository.getWishlist(type)).at(-1);
+  return last ? new Date(sortTimestamp(last) - WISHLIST_GAP_MS) : new Date();
+}
+
+// Tyle trzeba, zeby cofnac zmiane statusu bez utraty dat.
+export type StatusSnapshot = Pick<
+  MediaItem,
+  'status' | 'createdAt' | 'completedAt' | 'abandonedAt' | 'orderAt'
+>;
+
 export const mediaRepository = {
   // Streszczenia ksiazek — jedyne miejsce, ktore je zwraca jako liste.
   getSummaries: async () => {
@@ -68,36 +96,37 @@ export const mediaRepository = {
     return items.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   },
 
-  // Cala biblioteka albo jeden typ. Bez streszczen ksiazek (patrz getSummaries).
+  // Lista "Do sprawdzenia" w ustalonej kolejnosci — jedyne miejsce, ktore zwraca ja jako liste.
+  getWishlist: async (type?: MediaType) => {
+    const rows = await db.mediaItem.findMany({
+      where: { type, status: 'BACKLOG' },
+      include: { tags: true },
+    });
+    return rows.filter((i) => shelfOf(i) === 'wishlist').sort(byActivity);
+  },
+
+  // Cala biblioteka albo jeden typ. Bez streszczen ksiazek (patrz getSummaries) i bez listy
+  // "Do sprawdzenia" (patrz getWishlist).
   getAll: async (type?: MediaType) => {
     const rows = await db.mediaItem.findMany({
-      where: type ? { type } : undefined,
+      where: { type, status: { not: 'BACKLOG' } },
       include: {
         tags: true,
       },
     });
-    const items = rows.filter((i) => !isSummary(i.metadata));
-
-    // Sortowanie malejaco po sortTimestamp (patrz core/activity.ts):
-    // - recznie przeciagnieta pozycja -> orderAt,
-    // - w przeciwnym razie max(createdAt, completedAt, lastProgressAt).
-    // Ukonczenie / nowy sezon czyszcza orderAt, wiec i tak wypychaja na gore.
-    // Edycje (ulubione/ocena/notatka) nie ruszaja zadnej z tych dat.
-    // Drugorzedny klucz: stabilne id (UUID), malejaco.
-    return items.sort((a, b) => {
-      const diff = sortTimestamp(b) - sortTimestamp(a);
-      if (diff !== 0) return diff;
-      return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
-    });
+    return rows.filter((i) => shelfOf(i) === 'library').sort(byActivity);
   },
 
-  // Klucze `${type}:${externalId}` calej biblioteki (razem ze streszczeniami) do oznaczania
-  // "juz masz" w wyszukiwarce.
+  // Klucze `${type}:${externalId}` wszystkiego, co jest w bazie, do oznaczania "juz masz"
+  // w wyszukiwarce. `ownedOnly` pomija liste "Do sprawdzenia" (np. "masz 2 z 5" przy serii).
   // Same dwie kolumny zamiast getAll() z tagami i calym metadata (~3.5x szybciej).
-  getLibraryKeys: async (): Promise<Set<string>> => {
+  getLibraryKeys: async ({ ownedOnly = false } = {}): Promise<Set<string>> => {
     const rows = await db.$queryRaw<{ type: string; externalId: string }[]>(
       Prisma.sql`SELECT type::text AS type, metadata->>'externalId' AS "externalId"
-                 FROM "MediaItem" WHERE metadata->>'externalId' IS NOT NULL`
+                 FROM "MediaItem"
+                 WHERE metadata->>'externalId' IS NOT NULL
+                   AND (NOT ${ownedOnly}::boolean OR status <> 'BACKLOG'
+                        OR COALESCE(metadata->>'summary', '') = 'true')`
     );
     return new Set(rows.map((r) => `${r.type}:${r.externalId}`));
   },
@@ -125,7 +154,7 @@ export const mediaRepository = {
     return result;
   },
 
-  // Lekki spis calej biblioteki (ze streszczeniami) do wyszukiwarki Ctrl+K, najnowsze
+  // Lekki spis wszystkiego (ze streszczeniami i lista "Do sprawdzenia") do wyszukiwarki Ctrl+K, najnowsze
   // na poczatku. Same potrzebne pola, bez tagow i opisow.
   getSearchEntries: async (): Promise<LibraryEntry[]> => {
     const rows = await db.$queryRaw<
@@ -173,12 +202,6 @@ export const mediaRepository = {
 
   // Dodawanie nowego elementu
   create: async (data: CreateMediaInput) => {
-    // Streszczenie nie ma statusu w UI; kolumna jest wymagana, wiec zostaje BACKLOG.
-    const defaultStatus = isSummary(data.metadata)
-      ? Status.BACKLOG
-      : data.type === 'MOVIE'
-        ? Status.COMPLETED
-        : Status.IN_PROGRESS;
     await promoteManualTags(data.tags ?? []);
     return await db.mediaItem.create({
       data: {
@@ -186,8 +209,9 @@ export const mediaRepository = {
         type: data.type,
         coverUrl: data.coverUrl,
         metadata: data.metadata ?? Prisma.JsonNull,
-        status: defaultStatus,
+        status: defaultStatus(data.type, data.shelf),
         createdAt: data.createdAt,
+        orderAt: data.shelf === 'wishlist' ? await endOfWishlist(data.type) : undefined,
         tags: {
           connectOrCreate: data.tags?.map((tag) => ({
             where: { name: tag.name },
@@ -203,17 +227,46 @@ export const mediaRepository = {
   // Zmiana statusu. Przy przejsciu na COMPLETED ustawiamy completedAt=now() i
   // czyscimy reczna pozycje (orderAt), wiec element wskakuje na gore. Cofniecie
   // statusu z COMPLETED czysci completedAt. Tak samo abandonedAt przy ABANDONED.
-  // createdAt NIE jest ruszany.
+  // createdAt NIE jest ruszany, z jednym wyjatkiem: pozycja z "Do sprawdzenia" trafia do
+  // biblioteki jak nowo dodana, z dzisiejsza data. `previous` sluzy do cofniecia zmiany.
   updateStatus: async (id: string, status: Status) => {
+    const current = await db.mediaItem.findUniqueOrThrow({
+      where: { id },
+      include: { tags: true },
+    });
+    const previous: StatusSnapshot = {
+      status: current.status,
+      createdAt: current.createdAt,
+      completedAt: current.completedAt,
+      abandonedAt: current.abandonedAt,
+      orderAt: current.orderAt,
+    };
+    if (current.status === status) return { item: current, previous };
+
+    const now = new Date();
     const completed = status === 'COMPLETED';
-    return await db.mediaItem.update({
+    const leavesWishlist = shelfOf(current) === 'wishlist';
+    const item = await db.mediaItem.update({
       where: { id },
       data: {
         status,
-        completedAt: completed ? new Date() : null,
-        abandonedAt: status === 'ABANDONED' ? new Date() : null,
-        ...(completed && { orderAt: null }),
+        completedAt: completed ? now : null,
+        abandonedAt: status === 'ABANDONED' ? now : null,
+        ...((completed || leavesWishlist) && { orderAt: null }),
+        ...(leavesWishlist && { createdAt: now }),
+        ...(status === 'BACKLOG' && { orderAt: await endOfWishlist(current.type) }),
       },
+      include: { tags: true },
+    });
+    return { item, previous };
+  },
+
+  restoreStatus: async (id: string, snapshot: StatusSnapshot) => {
+    const { status, createdAt, completedAt, abandonedAt, orderAt } = snapshot;
+    return db.mediaItem.update({
+      where: { id },
+      data: { status, createdAt, completedAt, abandonedAt, orderAt },
+      include: { tags: true },
     });
   },
 

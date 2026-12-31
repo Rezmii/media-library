@@ -9,8 +9,8 @@ import { MediaType } from '@prisma/client';
 import { Loader2, RotateCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { isSummary } from '@/core/book-summary';
-import { UnifiedMediaItem } from '@/core/types/media';
+import { type Shelf, shelfOf } from '@/core/shelf';
+import { ReviewChanges, UnifiedMediaItem } from '@/core/types/media';
 
 import { MediaDetailsDialog } from '@/components/domain/media-details-dialog';
 import { Button } from '@/components/ui/button';
@@ -18,15 +18,45 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/
 import { Input } from '@/components/ui/input';
 
 import { MediaCard } from './media-card';
+import {
+  QuickReviewSlot,
+  isInQuickReview,
+  useQuickReview,
+} from './quick-review/quick-review-provider';
 import { SummaryDetailsDialog } from './summary-details-dialog';
 
 interface SearchDialogProps {
   children: React.ReactNode;
-  addSummaries?: boolean; // widok streszczen: "+" dodaje streszczenie zamiast ksiazki
+  shelf?: Shelf; // dokad dodaje "+"
+  type?: MediaType | 'ALL'; // czego szukac; bez tego wedlug adresu strony
 }
 
-export function SearchDialog({ children, addSummaries = false }: SearchDialogProps) {
+const DIALOG_TITLES: Record<Shelf, string> = {
+  library: 'Dodaj do biblioteki',
+  summaries: 'Dodaj streszczenie',
+  wishlist: 'Dodaj do sprawdzenia',
+};
+
+const TYPE_BY_PATH: [string, MediaType][] = [
+  ['/games', 'GAME'],
+  ['/movies', 'MOVIE'],
+  ['/series', 'SERIES'],
+  ['/books', 'BOOK'],
+  ['/music', 'ALBUM'],
+];
+
+const SEARCHED_TITLES: Record<MediaType | 'ALL', string> = {
+  GAME: 'gry',
+  MOVIE: 'filmu',
+  SERIES: 'serialu',
+  BOOK: 'książki',
+  ALBUM: 'albumu',
+  ALL: 'gry, filmu, książki...',
+};
+
+export function SearchDialog({ children, shelf = 'library', type }: SearchDialogProps) {
   const pathname = usePathname();
+  const quickReview = useQuickReview();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [results, setResults] = useState<UnifiedMediaItem[]>([]);
@@ -41,23 +71,14 @@ export function SearchDialog({ children, addSummaries = false }: SearchDialogPro
   // Najnowsza fraza — odpowiedz na starsze zapytanie nie nadpisze nowszych wynikow.
   const latestQuery = useRef('');
 
-  const getSearchContext = (): { type: MediaType | 'ALL'; label: string } => {
-    if (pathname.startsWith('/games')) return { type: 'GAME', label: 'gry' };
-    if (pathname.startsWith('/movies')) return { type: 'MOVIE', label: 'filmu' };
-    if (pathname.startsWith('/series')) return { type: 'SERIES', label: 'serialu' };
-    if (pathname.startsWith('/books')) return { type: 'BOOK', label: 'książki' };
-    if (pathname.startsWith('/music')) return { type: 'ALBUM', label: 'albumu' };
-    return { type: 'ALL', label: 'gry, filmu, książki...' };
-  };
-
-  const context = getSearchContext();
+  const searchType = type ?? TYPE_BY_PATH.find(([path]) => pathname.startsWith(path))?.[1] ?? 'ALL';
 
   useEffect(() => {
     latestQuery.current = query;
     const timer = setTimeout(() => {
       if (query.length >= 2) {
         startTransition(async () => {
-          const data = await searchMediaAction(query, context.type).catch(() => ({
+          const data = await searchMediaAction(query, searchType).catch(() => ({
             items: [],
             failedSources: ['wyszukiwarka'],
           }));
@@ -74,7 +95,7 @@ export function SearchDialog({ children, addSummaries = false }: SearchDialogPro
     }, 500);
 
     return () => clearTimeout(timer);
-  }, [query, context.type, retryCount]);
+  }, [query, searchType, retryCount]);
 
   useEffect(() => {
     if (!open) {
@@ -96,10 +117,21 @@ export function SearchDialog({ children, addSummaries = false }: SearchDialogPro
     );
   };
 
+  // Ocena i notatka z panelu — okno szczegółów z wyników ma pokazać już nowe
+  const updateLibraryItem = (item: UnifiedMediaItem, changes: ReviewChanges) => {
+    setResults((prev) =>
+      prev.map((r) =>
+        r.libraryItem && r.type === item.type && r.externalId === item.externalId
+          ? { ...r, libraryItem: { ...r.libraryItem, ...changes } }
+          : r
+      )
+    );
+  };
+
   // Obsługa dodawania
-  const addItem = async (item: UnifiedMediaItem, asSummary: boolean) => {
+  const addItem = async (item: UnifiedMediaItem, targetShelf: Shelf) => {
     setIsAdding(item.externalId);
-    const result = await addToLibraryAction(item, asSummary);
+    const result = await addToLibraryAction(item, targetShelf);
     setIsAdding(null);
 
     if (result.success) {
@@ -107,9 +139,19 @@ export function SearchDialog({ children, addSummaries = false }: SearchDialogPro
       // rekord z bazy (modal szczegolow edytuje go od razu)
       setLibraryItem(item, result.item);
 
-      if (asSummary) {
+      if (targetShelf === 'wishlist') {
+        toast.success('Dodano do sprawdzenia', {
+          description: `"${item.title}" jest na końcu listy.`,
+        });
+      } else if (targetShelf === 'summaries') {
         toast.success('Dodano streszczenie', {
           description: `"${item.title}" jest w zakładce Książki, w Streszczeniach.`,
+        });
+      } else if (result.item?.status === 'COMPLETED') {
+        // Film od razu jest ukończony, więc od razu można go ocenić
+        quickReview.open(result.item, {
+          label: 'Dodano jako ukończone',
+          onSaved: (changes) => updateLibraryItem(item, changes),
         });
       } else {
         toast.success('Dodano do biblioteki', {
@@ -123,23 +165,21 @@ export function SearchDialog({ children, addSummaries = false }: SearchDialogPro
     }
   };
 
-  const handleAdd = (item: UnifiedMediaItem) => addItem(item, addSummaries);
-  const handleAddSummary = addSummaries
-    ? undefined
-    : (item: UnifiedMediaItem) => addItem(item, true);
-
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{children}</DialogTrigger>
-      <DialogContent className="flex h-[80vh] flex-col overflow-hidden border-zinc-800 bg-zinc-950 p-0 sm:max-w-5xl">
+      <DialogContent
+        className="flex h-[80vh] flex-col overflow-hidden border-zinc-800 bg-zinc-950 p-0 sm:max-w-5xl"
+        // Kliknięcie w panel oceny albo Escape w nim nie zamyka wyszukiwarki
+        onInteractOutside={(e) => isInQuickReview(e.target) && e.preventDefault()}
+        onEscapeKeyDown={(e) => isInQuickReview(e.target) && e.preventDefault()}
+      >
         <div className="space-y-4 border-b border-zinc-800 p-6">
-          <DialogTitle className="text-xl font-bold">
-            {addSummaries ? 'Dodaj streszczenie' : 'Dodaj do biblioteki'}
-          </DialogTitle>
+          <DialogTitle className="text-xl font-bold">{DIALOG_TITLES[shelf]}</DialogTitle>
           <div className="relative">
             <Search className="absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2 text-zinc-500" />
             <Input
-              placeholder={`Wpisz tytuł ${context.label}...`}
+              placeholder={`Wpisz tytuł ${SEARCHED_TITLES[searchType]}...`}
               className="h-12 border-zinc-800 bg-zinc-900/50 pl-10 text-lg focus-visible:ring-emerald-500/50"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
@@ -188,7 +228,7 @@ export function SearchDialog({ children, addSummaries = false }: SearchDialogPro
           <div className="grid grid-cols-2 gap-6 md:grid-cols-3 lg:grid-cols-4">
             {results.map((item) => (
               <div key={`${item.type}-${item.externalId}`} className="relative">
-                {item.libraryItem && isSummary(item.libraryItem.metadata) ? (
+                {item.libraryItem && shelfOf(item.libraryItem) === 'summaries' ? (
                   <SummaryDetailsDialog
                     item={item.libraryItem}
                     onMoved={(book) => setLibraryItem(item, book)}
@@ -199,14 +239,14 @@ export function SearchDialog({ children, addSummaries = false }: SearchDialogPro
                 ) : (
                   <MediaDetailsDialog
                     item={item}
-                    onAdd={handleAdd}
-                    onAddSummary={handleAddSummary}
-                    addsSummary={addSummaries && item.type === 'BOOK'}
+                    onAdd={addItem}
+                    addShelf={shelf}
+                    onChanged={(changed) => setLibraryItem(item, changed)}
                   >
                     <MediaCard
                       item={item}
-                      onAdd={handleAdd}
-                      onAddSummary={handleAddSummary}
+                      onAdd={addItem}
+                      addShelf={shelf}
                       isAdded={item.isAdded || false}
                     />
                   </MediaDetailsDialog>
@@ -220,6 +260,7 @@ export function SearchDialog({ children, addSummaries = false }: SearchDialogPro
             ))}
           </div>
         </div>
+        <QuickReviewSlot />
       </DialogContent>
     </Dialog>
   );

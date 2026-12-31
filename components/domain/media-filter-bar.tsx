@@ -37,7 +37,7 @@ import { Separator } from '@/components/ui/separator';
 
 // --- Statusy i sortowanie ---
 
-export type StatusValue = 'BACKLOG' | 'IN_PROGRESS' | 'COMPLETED' | 'ABANDONED';
+export type StatusValue = 'IN_PROGRESS' | 'COMPLETED' | 'ABANDONED';
 export type SortKey = 'date' | 'rating' | 'title' | 'year' | 'length' | 'random';
 export type SortDir = 'asc' | 'desc';
 

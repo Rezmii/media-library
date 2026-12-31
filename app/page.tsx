@@ -24,7 +24,7 @@ export default async function Dashboard() {
 
   const categories = navItems
     .flatMap((group) => group.items)
-    .filter((item) => item.href !== '/' && item.href !== '/stats');
+    .filter((item) => !['/', '/stats', '/wishlist'].includes(item.href));
 
   return (
     <div className="space-y-12">

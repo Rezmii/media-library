@@ -2,11 +2,9 @@
 
 import { useState } from 'react';
 
-import { updateStatusAction } from '@/actions/media-actions';
-import { STATUSES } from '@/config/statuses';
+import { STATUSES, statusLabel } from '@/config/statuses';
 import { Status } from '@prisma/client';
 import { Loader2 } from 'lucide-react';
-import { toast } from 'sonner';
 
 import type { UnifiedMediaItem } from '@/core/types/media';
 
@@ -20,23 +18,19 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
-import { useQuickReview } from './quick-review/quick-review-provider';
+import { useStatusChange } from './use-status-change';
 
 interface StatusSelectorProps {
-  id: string;
-  currentStatus: Status;
+  item: UnifiedMediaItem & { status: Status };
   className?: string;
-  // Podane = zmiana poza oknem szczegolow: po ukonczeniu pokazujemy panel z ocena i notatka.
-  reviewItem?: UnifiedMediaItem;
+  // Po ukonczeniu pokaz panel z ocena i notatka (w oknie szczegolow sa one pod reka).
+  review?: boolean;
+  onChanged?: (item: UnifiedMediaItem) => void;
 }
 
-export function StatusSelector({
-  id,
-  currentStatus: statusFromProps,
-  className,
-  reviewItem,
-}: StatusSelectorProps) {
-  const quickReview = useQuickReview();
+export function StatusSelector({ item, className, review, onChanged }: StatusSelectorProps) {
+  const { status: statusFromProps, type } = item;
+  const changeStatus = useStatusChange();
   const [isUpdating, setIsUpdating] = useState(false);
 
   // Lokalna kopia statusu: po udanej zmianie pokazujemy nowy od razu, nawet gdy
@@ -52,22 +46,14 @@ export function StatusSelector({
     if (newStatus === currentStatus) return;
 
     setIsUpdating(true);
-    const result = await updateStatusAction(id, newStatus);
+    await changeStatus(item, newStatus, {
+      review,
+      onChanged: (changed) => {
+        if (changed.status) setCurrentStatus(changed.status);
+        onChanged?.(changed);
+      },
+    });
     setIsUpdating(false);
-
-    if (result.success) {
-      setCurrentStatus(newStatus);
-      if (newStatus === 'COMPLETED' && reviewItem) {
-        quickReview.open(reviewItem);
-        return;
-      }
-      quickReview.close(id); // np. "Ukończone" klikniete przez pomylke i cofniete
-      toast.success('Zmieniono status', {
-        description: `Nowy status: ${STATUSES[newStatus].label}`,
-      });
-    } else {
-      toast.error('Błąd', { description: 'Nie udało się zapisać zmian.' });
-    }
   };
 
   const CurrentIcon = STATUSES[currentStatus].icon;
@@ -91,10 +77,10 @@ export function StatusSelector({
           ) : (
             <CurrentIcon className="h-3.5 w-3.5" />
           )}
-          {STATUSES[currentStatus].label}
+          {statusLabel(currentStatus, type)}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-40 border-zinc-800 bg-zinc-950">
+      <DropdownMenuContent align="end" className="w-44 border-zinc-800 bg-zinc-950">
         {(Object.keys(STATUSES) as Status[]).map((status) => {
           const config = STATUSES[status];
           const Icon = config.icon;
@@ -108,7 +94,7 @@ export function StatusSelector({
               className="cursor-pointer gap-2 focus:bg-zinc-900"
             >
               <Icon className={cn('h-4 w-4', config.color)} />
-              <span className="text-zinc-300">{config.label}</span>
+              <span className="text-zinc-300">{statusLabel(status, type)}</span>
             </DropdownMenuItem>
           );
         })}

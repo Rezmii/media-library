@@ -1,15 +1,12 @@
 'use client';
 
-import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 
-import { reorderMediaAction } from '@/actions/media-actions';
 import { AnimatePresence, motion } from 'framer-motion';
 import Fuse from 'fuse.js';
 import { FolderOpen } from 'lucide-react';
-import { toast } from 'sonner';
 
 import { BOOK_FORMAT_KEYS, isBookFormat } from '@/core/book-format';
-import type { OrderEntry } from '@/core/reorder';
 import { UnifiedMediaItem } from '@/core/types/media';
 
 import { SearchDialog } from '@/components/domain/search-dialog';
@@ -19,6 +16,7 @@ import { DashboardHeader } from './dashboard-header';
 import { LibraryGrid } from './library-grid';
 import { LocalSearchBar } from './local-search-bar';
 import { MediaFilterBar, type SortDir, type SortKey, type StatusValue } from './media-filter-bar';
+import { useManualOrder } from './use-manual-order';
 
 interface LibraryViewProps {
   title: string;
@@ -70,55 +68,7 @@ export function LibraryView({
     setRandomOrder(map);
   }, [items]);
 
-  // Optymistyczne pozycje po przeciagnieciu (id -> nowy activityTs), zanim
-  // serwer odda odswiezone dane. Trzymamy je razem z `items`, dla ktorych powstaly —
-  // nowe `items` z serwera automatycznie je uniewazniaja.
-  const [overrideState, setOverrideState] = useState<{
-    base: UnifiedMediaItem[];
-    map: Record<string, number>;
-  }>({ base: items, map: {} });
-  const orderOverrides = useMemo(
-    () => (overrideState.base === items ? overrideState.map : {}),
-    [overrideState, items]
-  );
-  const setOrderOverrides = useCallback(
-    (update: Record<string, number> | ((prev: Record<string, number>) => Record<string, number>)) =>
-      setOverrideState((prev) => {
-        const current = prev.base === items ? prev.map : {};
-        return { base: items, map: typeof update === 'function' ? update(current) : update };
-      }),
-    [items]
-  );
-
-  const effectiveItems = useMemo(
-    () =>
-      Object.keys(orderOverrides).length === 0
-        ? items
-        : items.map((item) =>
-            item.externalId in orderOverrides
-              ? { ...item, activityTs: orderOverrides[item.externalId] }
-              : item
-          ),
-    [items, orderOverrides]
-  );
-
-  const handleReorder = useCallback(
-    async (updates: OrderEntry[]) => {
-      const previous = orderOverrides;
-      setOrderOverrides((prev) => {
-        const next = { ...prev };
-        updates.forEach((u) => (next[u.id] = u.ts));
-        return next;
-      });
-
-      const res = await reorderMediaAction(updates.map((u) => ({ id: u.id, orderAt: u.ts })));
-      if (!res.success) {
-        setOrderOverrides(previous);
-        toast.error('Nie udało się zapisać kolejności');
-      }
-    },
-    [orderOverrides, setOrderOverrides]
-  );
+  const { orderedItems, handleReorder } = useManualOrder(items);
 
   // Wlaczenie "Ulubione" automatycznie przelacza sort na losowy (jak dawniej);
   // wylaczenie przywraca sort sprzed wlaczenia (o ile w miedzyczasie nie zmieniono
@@ -150,7 +100,7 @@ export function LibraryView({
   );
 
   const filteredItems = useMemo(() => {
-    let result = [...effectiveItems];
+    let result = [...orderedItems];
 
     if (showFavoritesOnly) {
       result = result.filter((item) => item.isFavorite);
@@ -236,7 +186,7 @@ export function LibraryView({
 
     return result;
   }, [
-    effectiveItems,
+    orderedItems,
     selectedTags,
     showFavoritesOnly,
     deferredQuery,

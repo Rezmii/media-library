@@ -33,7 +33,7 @@ export function SummariesView({ items, counts, headerActions }: SummariesViewPro
       <DashboardHeader
         title="Streszczenia"
         count={counts.total}
-        addSummaries
+        shelf="summaries"
         icon={<ScrollText className="h-8 w-8" />}
         actions={headerActions}
       />

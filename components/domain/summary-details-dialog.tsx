@@ -126,7 +126,7 @@ export function SummaryDetailsDialog({
           <DeleteMediaButton
             id={item.externalId}
             title={item.title}
-            isSummary
+            shelf="summaries"
             size="lg"
             onSuccess={() => {
               setOpen(false);

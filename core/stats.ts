@@ -46,7 +46,7 @@ export interface YearStats {
 }
 
 const TYPE_ORDER = ['GAME', 'MOVIE', 'SERIES', 'BOOK', 'ALBUM'];
-const STATUS_ORDER = ['IN_PROGRESS', 'COMPLETED', 'ABANDONED', 'BACKLOG'];
+const STATUS_ORDER = ['IN_PROGRESS', 'COMPLETED', 'ABANDONED'];
 
 function meta(item: DbItem): Record<string, unknown> {
   return (item.metadata as Record<string, unknown>) || {};
@@ -209,7 +209,6 @@ export const STATUS_LABELS: Record<string, string> = {
   IN_PROGRESS: 'W trakcie',
   COMPLETED: 'Ukończone',
   ABANDONED: 'Porzucone',
-  BACKLOG: 'Backlog',
 };
 
 export const MONTH_LABELS = [

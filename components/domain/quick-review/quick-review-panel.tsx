@@ -24,6 +24,9 @@ type SaveState = 'idle' | 'saving' | 'saved' | 'error';
 
 interface QuickReviewPanelProps {
   item: UnifiedMediaItem;
+  label: string; // co się właśnie stało, np. „Ukończone”
+  onSaved?: (changes: ReviewChanges) => void;
+  onUndo?: () => void; // cofa zmianę, która otworzyła panel
   onClose: () => void;
 }
 
@@ -36,15 +39,22 @@ async function save(id: string, changes: ReviewChanges): Promise<boolean> {
 }
 
 // Notatka z zamykanego panelu: pola już nie ma, więc błąd pokazujemy w powiadomieniu.
-async function saveNoteAfterClose(item: UnifiedMediaItem, note: string) {
-  if (await save(item.externalId, { note })) return;
+async function saveNoteAfterClose(
+  item: UnifiedMediaItem,
+  note: string,
+  onSaved: QuickReviewPanelProps['onSaved']
+) {
+  if (await save(item.externalId, { note })) {
+    onSaved?.({ note });
+    return;
+  }
   toast.error(`Nie zapisano notatki: ${item.title}`, {
     duration: Infinity,
-    action: { label: 'Zapisz ponownie', onClick: () => saveNoteAfterClose(item, note) },
+    action: { label: 'Zapisz ponownie', onClick: () => saveNoteAfterClose(item, note, onSaved) },
   });
 }
 
-export function QuickReviewPanel({ item, onClose }: QuickReviewPanelProps) {
+export function QuickReviewPanel({ item, label, onSaved, onUndo, onClose }: QuickReviewPanelProps) {
   const noteId = useId();
   const [rating, setRating] = useState(item.rating || 0);
   const [note, setNote] = useState(item.note || '');
@@ -60,8 +70,12 @@ export function QuickReviewPanel({ item, onClose }: QuickReviewPanelProps) {
     setSaveState('saving');
     const saved = await save(item.externalId, { rating: newRating });
     setSaveState(saved ? 'saved' : 'error');
-    if (saved) setJustRated(newRating > 0);
-    else setRating(previous);
+    if (saved) {
+      setJustRated(newRating > 0);
+      onSaved?.({ rating: newRating });
+    } else {
+      setRating(previous);
+    }
   };
 
   const noteChanged = note !== savedNote;
@@ -71,11 +85,14 @@ export function QuickReviewPanel({ item, onClose }: QuickReviewPanelProps) {
     const timer = setTimeout(async () => {
       setSaveState('saving');
       const saved = await save(item.externalId, { note });
-      if (saved) setSavedNote(note);
+      if (saved) {
+        setSavedNote(note);
+        onSaved?.({ note });
+      }
       setSaveState(saved ? 'saved' : 'error');
     }, NOTE_SAVE_DELAY);
     return () => clearTimeout(timer);
-  }, [noteChanged, note, saveState, item.externalId]);
+  }, [noteChanged, note, saveState, item.externalId, onSaved]);
 
   // Każde zamknięcie (krzyżyk, Escape, kolejna ukończona pozycja) dopisuje to, co nie poszło.
   const unsavedNote = useRef<string | null>(null);
@@ -84,7 +101,7 @@ export function QuickReviewPanel({ item, onClose }: QuickReviewPanelProps) {
   }, [noteChanged, note]);
   useEffect(
     () => () => {
-      if (unsavedNote.current !== null) saveNoteAfterClose(item, unsavedNote.current);
+      if (unsavedNote.current !== null) saveNoteAfterClose(item, unsavedNote.current, onSaved);
     },
     // Panel ma `key` z id pozycji, więc `item` się w nim nie zmienia
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -125,7 +142,18 @@ export function QuickReviewPanel({ item, onClose }: QuickReviewPanelProps) {
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 text-sm font-medium text-emerald-400">
             <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-            Ukończone
+            {label}
+            {onUndo && (
+              <Button
+                type="button"
+                variant="link"
+                size="sm"
+                onClick={onUndo}
+                className="h-6 px-2 text-zinc-300 underline"
+              >
+                Cofnij
+              </Button>
+            )}
           </p>
           <p className="truncate pr-6 text-base font-semibold text-zinc-100" title={item.title}>
             {item.title}

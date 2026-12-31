@@ -35,7 +35,7 @@ async function buildRelated(
 ): Promise<RelatedTitles | undefined> {
   if (parts.length < 2) return undefined;
 
-  const libraryKeys = await mediaRepository.getLibraryKeys();
+  const libraryKeys = await mediaRepository.getLibraryKeys({ ownedOnly: true });
   return {
     name,
     items: parts.map((part) => ({

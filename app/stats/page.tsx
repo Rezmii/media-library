@@ -29,7 +29,6 @@ const STATUS_BAR: Record<string, string> = {
   IN_PROGRESS: 'bg-blue-500',
   COMPLETED: 'bg-emerald-500',
   ABANDONED: 'bg-red-600',
-  BACKLOG: 'bg-zinc-500',
 };
 
 function SectionTitle({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {

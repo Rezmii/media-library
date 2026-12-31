@@ -1,5 +1,5 @@
 import { Status } from '@prisma/client';
-import { CheckCircle2, ChevronDown, Circle, PlayCircle, XCircle } from 'lucide-react';
+import { CheckCircle2, ChevronDown, type LucideIcon, PlayCircle, XCircle } from 'lucide-react';
 
 import { DiaryItem, DiaryMonth, DiaryYear } from '@/core/diary';
 import { MONTH_LABELS } from '@/core/stats';
@@ -12,14 +12,14 @@ import { CoverThumb } from './cover-thumb';
 const VISIBLE_PER_MONTH = 32;
 
 // Ikony jak w StatusSelector, ale w jednym kolorze
-const STATUS_ICON: Record<Status, { icon: typeof Circle; label: string }> = {
-  BACKLOG: { icon: Circle, label: 'Do zrobienia' },
+const STATUS_ICON: Record<Exclude<Status, 'BACKLOG'>, { icon: LucideIcon; label: string }> = {
   IN_PROGRESS: { icon: PlayCircle, label: 'W trakcie' },
   COMPLETED: { icon: CheckCircle2, label: 'Ukończone' },
   ABANDONED: { icon: XCircle, label: 'Porzucone' },
 };
 
 function StatusIcon({ status }: { status: Status }) {
+  if (status === 'BACKLOG') return null; // dziennik nie ma takich pozycji (core/diary.ts)
   const { icon: Icon, label } = STATUS_ICON[status];
   return (
     <span

@@ -1,6 +1,8 @@
 import type { MediaType, Status } from '@prisma/client';
 import Fuse from 'fuse.js';
 
+import { shelfOf } from '@/core/shelf';
+
 // Pozycja w wyszukiwarce Ctrl+K: tyle, ile trzeba do znalezienia i pokazania wiersza.
 export interface LibraryEntry {
   id: string;
@@ -60,6 +62,14 @@ export function buildLibraryIndex(library: LibraryEntry[]): LibraryIndex {
   return { entries, fuse };
 }
 
+// Prosty filtr listy: każde wpisane słowo jest gdzieś w podanych tekstach.
+export function matchesAllWords(query: string, texts: (string | null | undefined)[]): boolean {
+  const text = simplify(texts.filter(Boolean).join(' '));
+  return simplify(query)
+    .split(' ')
+    .every((word) => text.includes(word));
+}
+
 // Im niżej, tym lepiej; null = nie pasuje.
 function matchRank({ title, originalTitle, creator }: IndexedEntry, query: string): number | null {
   const titles = [title, originalTitle];
@@ -78,10 +88,19 @@ function matchRank({ title, originalTitle, creator }: IndexedEntry, query: strin
   return joinedQuery.length >= 4 && isJoinedMatch ? 5 : null;
 }
 
-// Puste zapytanie = ostatnio dodane i ruszane. Literówki dopasowujemy dopiero wtedy, gdy nic
+function isWishlisted({ status, isSummary }: LibraryEntry): boolean {
+  return shelfOf({ status, metadata: { summary: isSummary } }) === 'wishlist';
+}
+
+// Puste zapytanie = ostatnio dodane i ruszane w bibliotece. Literówki dopasowujemy dopiero wtedy, gdy nic
 // nie pasuje dosłownie — inaczej dobre wyniki tonęłyby wśród podobnych.
 export function searchLibrary(index: LibraryIndex, rawQuery: string): LibraryEntry[] {
-  if (!rawQuery.trim()) return index.entries.slice(0, RECENT_LIMIT).map(({ entry }) => entry);
+  if (!rawQuery.trim()) {
+    return index.entries
+      .map(({ entry }) => entry)
+      .filter((entry) => !isWishlisted(entry))
+      .slice(0, RECENT_LIMIT);
+  }
 
   const query = simplify(rawQuery);
   if (!query) return [];

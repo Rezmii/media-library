@@ -10,6 +10,7 @@ import {
   updateMediaDetailsAction,
   updateStatusAction,
 } from '@/actions/media-actions';
+import { secondaryAddOptions } from '@/config/add-options';
 import { flagsForType } from '@/config/flags';
 import {
   AlignLeft,
@@ -19,7 +20,6 @@ import {
   Loader2,
   Package,
   Plus,
-  ScrollText,
   Tv,
   Users,
 } from 'lucide-react';
@@ -28,6 +28,7 @@ import { toast } from 'sonner';
 import { hasBookData, resolveBookData } from '@/core/book-data';
 import { type BookFormat, bookFormatOf } from '@/core/book-format';
 import { isSeriesFinished, isSeriesFullyWatched } from '@/core/series';
+import { type Shelf, shelfOf } from '@/core/shelf';
 import { UnifiedMediaDetails, UnifiedMediaItem } from '@/core/types/media';
 
 import { coverLoader, coverUrl } from '@/lib/cover-url';
@@ -53,15 +54,29 @@ import { StarRating } from './star-rating';
 import { StatusSelector } from './status-selector';
 import { TagManager } from './tag-manager';
 import { useMediaTexts } from './use-media-texts';
+import { useStatusChange } from './use-status-change';
+import { wishlistNextStep } from './wishlist/wishlist-next-step';
+
+const ADD_LABELS: Record<Shelf, string> = {
+  library: 'Dodaj do biblioteki',
+  summaries: 'Dodaj streszczenie',
+  wishlist: 'Dodaj do sprawdzenia',
+};
+
+const NOT_ADDED_TEXTS: Record<Shelf, string> = {
+  library: 'Dodaj ten tytuł, aby móc śledzić postępy, wystawiać oceny i pisać notatki.',
+  summaries: 'Streszczenie nie ma statusu, oceny ani notatki.',
+  wishlist: 'Po dodaniu tytuł będzie na końcu listy Do sprawdzenia.',
+};
 
 interface MediaDetailsDialogProps {
   item: UnifiedMediaItem;
   children?: React.ReactNode; // klikniecie otwiera okno; brak przy `defaultOpen`
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
-  onAdd?: (item: UnifiedMediaItem) => void;
-  onAddSummary?: (item: UnifiedMediaItem) => void; // poboczna opcja, tylko ksiazki
-  addsSummary?: boolean; // onAdd dodaje streszczenie (wyszukiwarka w widoku streszczen)
+  onAdd?: (item: UnifiedMediaItem, shelf: Shelf) => void;
+  addShelf?: Shelf; // dokad dodaje glowny przycisk
+  onChanged?: (item: UnifiedMediaItem) => void; // zmiana statusu; dla list trzymajacych wlasna kopie
 }
 
 // Zdjecia obsady: 2 kolumny na telefonie, 5 w prawej czesci okna na komputerze (ok. 9vw).
@@ -81,8 +96,8 @@ export function MediaDetailsDialog({
   defaultOpen = false,
   onOpenChange,
   onAdd,
-  onAddSummary,
-  addsSummary = false,
+  addShelf = 'library',
+  onChanged,
 }: MediaDetailsDialogProps) {
   // Pozycja dodana z tego modala (fallback bez onAdd, np. DLC) — od tej chwili modal
   // pracuje na rekordzie z bazy.
@@ -92,9 +107,14 @@ export function MediaDetailsDialog({
   // wtedy pokazujemy i edytujemy jego (prawdziwy status, ocena, tagi, ID z bazy).
   const item = rawItem.libraryItem ?? justAddedItem ?? rawItem;
 
+  // Streszczeniem moze byc tylko ksiazka
+  const primaryShelf = addShelf === 'summaries' && item.type !== 'BOOK' ? 'library' : addShelf;
+
   // Edycja tylko dla rekordu z bazy (ma status). Wynik wyszukiwania oznaczony "juz masz",
   // ale bez rekordu, nie moze niczego zapisywac — ID z API nie istnieje w bazie.
   const inLibrary = !!item.isAdded && !!item.status;
+  const isWishlisted = inLibrary && shelfOf(item) === 'wishlist';
+  const changeStatus = useStatusChange();
 
   const [open, setOpenState] = useState(defaultOpen);
   const setOpen = (nextOpen: boolean) => {
@@ -170,6 +190,11 @@ export function MediaDetailsDialog({
   const handleToggleSeason = async (seasonNumber: number) => {
     if (!inLibrary) {
       toast.error('Najpierw dodaj serial do biblioteki!');
+      return;
+    }
+
+    if (isWishlisted) {
+      toast.error('Najpierw kliknij „Zaczynam”');
       return;
     }
 
@@ -273,11 +298,9 @@ export function MediaDetailsDialog({
   const handleRatingChange = async (newRating: number) => {
     setRating(newRating);
 
-    const result = await updateMediaDetailsAction(item.externalId, { rating: newRating, note });
+    const result = await updateMediaDetailsAction(item.externalId, { rating: newRating });
 
     if (result.success) {
-      // Zapis oceny wysyla tez biezaca notatke, wiec ona tez jest juz zapisana.
-      setSavedNote(note);
       toast.success(newRating === 0 ? 'Usunięto ocenę' : 'Zaktualizowano ocenę');
     } else {
       toast.error('Błąd zapisu oceny');
@@ -287,7 +310,7 @@ export function MediaDetailsDialog({
 
   const saveNote = async (value: string) => {
     setIsSavingNote(true);
-    const result = await updateMediaDetailsAction(item.externalId, { rating, note: value });
+    const result = await updateMediaDetailsAction(item.externalId, { note: value });
     setIsSavingNote(false);
 
     if (result.success) {
@@ -326,19 +349,35 @@ export function MediaDetailsDialog({
     setOpen(nextOpen);
   };
 
-  const handleAddFromModal = async () => {
+  // Przejscie miedzy biblioteka a "Do sprawdzenia" zabiera pozycje z listy pod oknem.
+  const handleStatusChanged = (changed: UnifiedMediaItem) => {
+    onChanged?.(changed);
+    if (justAddedItem) setJustAddedItem(changed);
+    if (shelfOf(changed) !== shelfOf(item)) handleOpenChange(false);
+  };
+
+  const nextStep = wishlistNextStep(item.type);
+  const handleNextStep = async () => {
+    setIsSaving(true);
+    await changeStatus(item, nextStep.status, { review: true, onChanged: handleStatusChanged });
+    setIsSaving(false);
+  };
+
+  const handleAddFromModal = async (shelf: Shelf) => {
     setIsSaving(true);
     try {
       if (onAdd) {
-        onAdd(item);
+        onAdd(item, shelf);
       } else {
         // Fallback: brak handlera od rodzica (np. nested dialog dla DLC z poziomu
         // gry). Wolamy bezposrednio server action — revalidatePaths odswiezy
         // biblioteke.
-        const result = await addToLibraryAction(item);
+        const result = await addToLibraryAction(item, shelf);
         if (result.success) {
           if (result.item) setJustAddedItem(result.item);
-          toast.success('Dodano do biblioteki', { description: item.title });
+          toast.success(shelf === 'wishlist' ? 'Dodano do sprawdzenia' : 'Dodano do biblioteki', {
+            description: item.title,
+          });
         } else {
           toast.error('Nie udało się dodać', { description: result.error });
           return;
@@ -352,16 +391,18 @@ export function MediaDetailsDialog({
 
   const userSectionContent = inLibrary ? (
     <div className="space-y-6 rounded-2xl border border-zinc-800/50 bg-zinc-900/40 p-6 shadow-sm">
-      <div className="grid gap-8 md:grid-cols-2">
-        <div className="space-y-3">
-          <label className="block text-xs font-bold tracking-wider text-zinc-500 uppercase">
-            Twoja Ocena
-          </label>
-          <div className="origin-left scale-110">
-            <StarRating value={rating} onChange={handleRatingChange} />
+      {!isWishlisted && (
+        <div className="grid gap-8 md:grid-cols-2">
+          <div className="space-y-3">
+            <label className="block text-xs font-bold tracking-wider text-zinc-500 uppercase">
+              Twoja Ocena
+            </label>
+            <div className="origin-left scale-110">
+              <StarRating value={rating} onChange={handleRatingChange} />
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       <div className="space-y-3">
         <div className="flex items-center justify-between gap-3">
@@ -392,11 +433,7 @@ export function MediaDetailsDialog({
   ) : (
     <div className="rounded-xl border border-zinc-800 bg-zinc-900/30 p-6">
       <h3 className="mb-2 text-lg font-bold text-zinc-200">Nie masz tego w bibliotece</h3>
-      <p className="mb-4 text-zinc-400">
-        {addsSummary
-          ? 'Streszczenie nie ma statusu, oceny ani notatki.'
-          : 'Dodaj ten tytuł, aby móc śledzić postępy, wystawiać oceny i pisać notatki.'}
-      </p>
+      <p className="mb-4 text-zinc-400">{NOT_ADDED_TEXTS[primaryShelf]}</p>
     </div>
   );
 
@@ -460,12 +497,13 @@ export function MediaDetailsDialog({
                 {inLibrary && (
                   <>
                     <StatusSelector
-                      id={item.externalId}
-                      currentStatus={item.status || 'BACKLOG'}
+                      item={{ ...item, status: item.status! }}
                       className="h-8 px-3 text-sm"
+                      review={isWishlisted}
+                      onChanged={handleStatusChanged}
                     />
                     <LibraryDate item={item} />
-                    {item.type === 'BOOK' ? (
+                    {isWishlisted ? null : item.type === 'BOOK' ? (
                       <BookFormatControl
                         key={item.externalId}
                         itemId={item.externalId}
@@ -514,9 +552,12 @@ export function MediaDetailsDialog({
 
             {/* 2. Opis */}
             <div className="space-y-3">
-              <h3 className="flex items-center gap-2 text-lg font-bold text-zinc-200">
-                <AlignLeft className="h-5 w-5 text-emerald-500" /> O tym tytule
-              </h3>
+              <div className="flex min-h-8 flex-wrap items-center gap-x-4 gap-y-2">
+                <h3 className="flex items-center gap-2 text-lg font-bold text-zinc-200">
+                  <AlignLeft className="h-5 w-5 text-emerald-500" /> O tym tytule
+                </h3>
+                <TitleLink item={item} trailerUrl={details?.trailerUrl} />
+              </div>
               {textsLoading ? (
                 <div className="max-w-3xl animate-pulse space-y-3 py-2" aria-label="Wczytuję opis">
                   <div className="h-4 rounded bg-zinc-800" />
@@ -818,49 +859,58 @@ export function MediaDetailsDialog({
           </div>
 
           <div className="flex flex-wrap items-center gap-2 border-t border-zinc-800 bg-zinc-950/80 px-6 py-4 backdrop-blur-sm md:px-10">
-            <TitleLink item={item} trailerUrl={details?.trailerUrl} />
-
             <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
               {inLibrary ? (
-                <DeleteMediaButton
-                  id={item.externalId}
-                  title={item.title}
-                  size="lg"
-                  onSuccess={() => setOpen(false)}
-                  className="text-zinc-500 hover:bg-red-950/30 hover:text-red-400"
-                />
+                <>
+                  <DeleteMediaButton
+                    id={item.externalId}
+                    title={item.title}
+                    shelf={isWishlisted ? 'wishlist' : 'library'}
+                    size="lg"
+                    onSuccess={() => setOpen(false)}
+                    className="text-zinc-400 hover:bg-red-950/30 hover:text-red-400"
+                  />
+                  {isWishlisted && (
+                    <Button
+                      onClick={handleNextStep}
+                      disabled={isSaving}
+                      size="lg"
+                      className="gap-2 bg-white px-8 text-base font-semibold text-black hover:bg-zinc-200"
+                    >
+                      <nextStep.icon className="h-5 w-5" aria-hidden="true" />
+                      {nextStep.label}
+                    </Button>
+                  )}
+                </>
               ) : item.isAdded ? (
                 <Button disabled size="lg" variant="secondary" className="gap-2 px-8 text-base">
                   <Check className="h-5 w-5" />W bibliotece
                 </Button>
               ) : (
                 <>
-                  {onAddSummary && item.type === 'BOOK' && (
-                    <Button
-                      onClick={() => {
-                        onAddSummary(item);
-                        setOpen(false);
-                      }}
-                      size="lg"
-                      variant="outline"
-                      className="gap-2 border-zinc-700 text-base text-zinc-300"
-                    >
-                      <ScrollText className="h-5 w-5" aria-hidden="true" />
-                      Jako streszczenie
-                    </Button>
+                  {secondaryAddOptions(item.type, primaryShelf).map(
+                    ({ shelf, label, icon: Icon }) => (
+                      <Button
+                        key={shelf}
+                        onClick={() => handleAddFromModal(shelf)}
+                        disabled={isSaving}
+                        size="lg"
+                        variant="outline"
+                        className="gap-2 border-zinc-700 text-base text-zinc-300"
+                      >
+                        <Icon className="h-5 w-5" aria-hidden="true" />
+                        {label}
+                      </Button>
+                    )
                   )}
                   <Button
-                    onClick={handleAddFromModal}
+                    onClick={() => handleAddFromModal(primaryShelf)}
                     disabled={isSaving}
                     size="lg"
                     className="gap-2 bg-white px-8 text-base font-semibold text-black hover:bg-zinc-200"
                   >
                     <Plus className="h-5 w-5" />
-                    {isSaving
-                      ? 'Dodawanie...'
-                      : addsSummary
-                        ? 'Dodaj streszczenie'
-                        : 'Dodaj do biblioteki'}
+                    {isSaving ? 'Dodawanie...' : ADD_LABELS[primaryShelf]}
                   </Button>
                 </>
               )}

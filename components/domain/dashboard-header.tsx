@@ -1,6 +1,9 @@
 'use client';
 
+import type { MediaType } from '@prisma/client';
 import { Plus } from 'lucide-react';
+
+import type { Shelf } from '@/core/shelf';
 
 import { pluralPl } from '@/lib/utils';
 
@@ -12,7 +15,8 @@ interface DashboardHeaderProps {
   count?: number;
   icon?: React.ReactNode;
   actions?: React.ReactNode; // dodatkowe przyciski obok "Dodaj element"
-  addSummaries?: boolean; // "+" w wyszukiwarce dodaje streszczenia
+  shelf?: Shelf; // dokad dodaje "+" w wyszukiwarce
+  searchType?: MediaType | 'ALL'; // czego szuka; bez tego wedlug adresu strony
 }
 
 export function DashboardHeader({
@@ -20,7 +24,8 @@ export function DashboardHeader({
   count,
   icon,
   actions,
-  addSummaries = false,
+  shelf = 'library',
+  searchType,
 }: DashboardHeaderProps) {
   return (
     <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
@@ -42,10 +47,10 @@ export function DashboardHeader({
 
       <div className="flex flex-wrap items-center gap-3">
         {actions}
-        <SearchDialog addSummaries={addSummaries}>
+        <SearchDialog shelf={shelf} type={searchType}>
           <Button size="lg" className="gap-2 px-6 text-base">
             <Plus className="h-5 w-5" />
-            {addSummaries ? 'Dodaj streszczenie' : 'Dodaj element'}
+            {shelf === 'summaries' ? 'Dodaj streszczenie' : 'Dodaj element'}
           </Button>
         </SearchDialog>
       </div>
