@@ -1,6 +1,7 @@
 import { MediaItem, Tag } from '@prisma/client';
 
 import { yearMonthInAppZone } from '@/core/dates';
+import { completionDate } from '@/core/diary';
 
 type DbItem = MediaItem & { tags?: Tag[] };
 
@@ -86,10 +87,9 @@ export function computeLibraryStats(items: DbItem[], currentYear: number): Libra
     totalBookPages += pages;
 
     const isCompleted = item.status === 'COMPLETED';
+    const completedOn = completionDate(item);
     const completedInYear =
-      isCompleted &&
-      !!item.completedAt &&
-      yearMonthInAppZone(item.completedAt).year === currentYear;
+      !!completedOn && yearMonthInAppZone(completedOn).year === currentYear;
 
     if (isCompleted) completedTotal += 1;
     if (completedInYear) {
@@ -122,7 +122,7 @@ export function computeLibraryStats(items: DbItem[], currentYear: number): Libra
     .sort((a, b) => {
       const r = (b.rating ?? 0) - (a.rating ?? 0);
       if (r !== 0) return r;
-      return (b.completedAt?.getTime() ?? 0) - (a.completedAt?.getTime() ?? 0);
+      return (completionDate(b)?.getTime() ?? 0) - (completionDate(a)?.getTime() ?? 0);
     })
     .slice(0, 10)
     .map((i) => ({

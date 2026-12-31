@@ -1,10 +1,7 @@
-import Image from 'next/image';
-
 import {
   BarChart3,
   BookOpen,
   CalendarCheck,
-  ChevronDown,
   Clock,
   Sparkles,
   Star,
@@ -13,17 +10,19 @@ import {
 } from 'lucide-react';
 
 import { yearMonthInAppZone } from '@/core/dates';
-import {
-  computeLibraryStats,
-  MONTH_LABELS,
-  STATUS_LABELS,
-  TYPE_LABELS,
-} from '@/core/stats';
+import { buildDiary } from '@/core/diary';
+import { STATUS_LABELS, TYPE_LABELS, computeLibraryStats } from '@/core/stats';
 
 import { mediaRepository } from '@/lib/db/media-repository';
 import { cn } from '@/lib/utils';
 
 import { DashboardHeader } from '@/components/domain/dashboard-header';
+import { CoverThumb } from '@/components/domain/stats/cover-thumb';
+import { DiarySection } from '@/components/domain/stats/diary-section';
+
+// Strona jest statyczna, a "ten rok" i pozycje w trakcie zależą od dzisiejszej daty —
+// bez odświeżania nowy miesiąc pojawiłby się dopiero po zmianie w bibliotece.
+export const revalidate = 3600;
 
 // Kolory pasków per typ (jak MediaBadge) i per status (jak StatusSelector)
 const TYPE_BAR: Record<string, string> = {
@@ -100,41 +99,10 @@ function SectionTitle({ icon, children }: { icon: React.ReactNode; children: Rea
   );
 }
 
-// Kompaktowa okładka (Rok w pigułce + Dziennik)
-function CoverThumb({
-  title,
-  coverUrl,
-  rating,
-}: {
-  title: string;
-  coverUrl: string | null;
-  rating: number | null;
-}) {
-  return (
-    <div className="space-y-1">
-      <div className="relative aspect-[2/3] overflow-hidden rounded-lg bg-zinc-900 ring-1 ring-zinc-800">
-        {coverUrl ? (
-          <Image src={coverUrl} alt={title} fill className="object-cover" unoptimized />
-        ) : (
-          <div className="flex h-full items-center justify-center text-[10px] text-zinc-700">Brak</div>
-        )}
-        {rating != null && (
-          <div className="absolute top-1 right-1 flex items-center gap-0.5 rounded-full bg-black/75 px-1.5 py-0.5 text-[10px] font-medium text-yellow-400 backdrop-blur-sm">
-            <Star className="h-2.5 w-2.5 fill-yellow-400" />
-            {rating}
-          </div>
-        )}
-      </div>
-      <p className="truncate text-[11px] text-zinc-400" title={title}>
-        {title}
-      </p>
-    </div>
-  );
-}
-
 export default async function StatsPage() {
   const items = await mediaRepository.getAll();
-  const year = yearMonthInAppZone(new Date()).year;
+  const now = new Date();
+  const year = yearMonthInAppZone(now).year;
   const stats = computeLibraryStats(items, year);
 
   const maxType = Math.max(1, ...stats.perType.map((t) => t.count));
@@ -142,29 +110,7 @@ export default async function StatsPage() {
   const maxTag = Math.max(1, ...stats.topTags.map((t) => t.count));
   const maxRating = Math.max(1, ...stats.ratingHistogram.map((r) => r.count));
 
-  // --- Dziennik: ukończone pogrupowane rok -> miesiąc (najnowsze pierwsze) ---
-  const completed = items
-    .filter((i) => i.status === 'COMPLETED' && i.completedAt)
-    .sort((a, b) => b.completedAt!.getTime() - a.completedAt!.getTime());
-
-  const diaryYears: { year: number; total: number; months: { month: number; items: typeof completed }[] }[] = [];
-  for (const it of completed) {
-    const { year: y, month: mo } = yearMonthInAppZone(it.completedAt!);
-    let yg = diaryYears.find((g) => g.year === y);
-    if (!yg) {
-      yg = { year: y, total: 0, months: [] };
-      diaryYears.push(yg);
-    }
-    yg.total += 1;
-    let mg = yg.months.find((g) => g.month === mo);
-    if (!mg) {
-      mg = { month: mo, items: [] };
-      yg.months.push(mg);
-    }
-    mg.items.push(it);
-  }
-  // Miesiace malejaco (najnowszy pierwszy) — jawnie, niezaleznie od kolejnosci wejscia.
-  diaryYears.forEach((yg) => yg.months.sort((a, b) => b.month - a.month));
+  const diaryYears = buildDiary(items, now);
 
   return (
     <div className="animate-in fade-in space-y-12 duration-500">
@@ -332,55 +278,9 @@ export default async function StatsPage() {
         </div>
       </section>
 
-      {/* Dziennik — oś ukończeń */}
       <section>
-        <SectionTitle icon={<CalendarCheck className="h-5 w-5" />}>Dziennik — oś ukończeń</SectionTitle>
-
-        {diaryYears.length === 0 ? (
-          <p className="text-sm text-zinc-500 italic">
-            Brak ukończonych pozycji. Oznacz coś jako „Ukończone", aby zobaczyć tu historię.
-          </p>
-        ) : (
-          <div className="space-y-3">
-            {diaryYears.map((yg, idx) => (
-              <details
-                key={yg.year}
-                open={idx === 0}
-                className="group rounded-2xl border border-zinc-800 bg-zinc-900/30"
-              >
-                <summary className="flex cursor-pointer list-none items-center justify-between px-5 py-4 text-zinc-200 transition-colors hover:text-white">
-                  <span className="flex items-center gap-2 text-xl font-bold">
-                    <ChevronDown className="h-5 w-5 text-zinc-500 transition-transform group-open:rotate-180" />
-                    {yg.year}
-                  </span>
-                  <span className="text-sm text-zinc-500">
-                    {yg.total} {yg.total === 1 ? 'pozycja' : 'pozycji'}
-                  </span>
-                </summary>
-
-                <div className="space-y-6 px-5 pt-1 pb-6">
-                  {yg.months.map((mg) => (
-                    <div key={mg.month}>
-                      <h4 className="mb-3 text-sm font-semibold tracking-wider text-zinc-500 uppercase">
-                        {MONTH_LABELS[mg.month]}
-                      </h4>
-                      <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8">
-                        {mg.items.map((it) => (
-                          <CoverThumb
-                            key={it.id}
-                            title={it.title}
-                            coverUrl={it.coverUrl}
-                            rating={typeof it.rating === 'number' ? it.rating : null}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </details>
-            ))}
-          </div>
-        )}
+        <SectionTitle icon={<CalendarCheck className="h-5 w-5" />}>Dziennik</SectionTitle>
+        <DiarySection years={diaryYears} />
       </section>
     </div>
   );
