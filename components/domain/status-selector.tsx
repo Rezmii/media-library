@@ -6,6 +6,7 @@ import { STATUSES, statusLabel } from '@/config/statuses';
 import { Status } from '@prisma/client';
 import { Loader2 } from 'lucide-react';
 
+import { isOnWishlist, shelfOf } from '@/core/shelf';
 import type { UnifiedMediaItem } from '@/core/types/media';
 
 import { cn } from '@/lib/utils';
@@ -19,6 +20,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 
 import { useStatusChange } from './use-status-change';
+import { useWishlistToggle } from './use-wishlist-toggle';
 
 interface StatusSelectorProps {
   item: UnifiedMediaItem & { status: Status };
@@ -31,6 +33,10 @@ interface StatusSelectorProps {
 export function StatusSelector({ item, className, review, onChanged }: StatusSelectorProps) {
   const { status: statusFromProps, type } = item;
   const changeStatus = useStatusChange();
+  const toggleWishlist = useWishlistToggle();
+  // Pozycja z biblioteki trafia na listę dodatkowo, więc jej status się nie zmienia
+  const inLibrary = shelfOf(item) === 'library';
+  const isQueued = inLibrary && isOnWishlist(item);
   const [isUpdating, setIsUpdating] = useState(false);
 
   // Lokalna kopia statusu: po udanej zmianie pokazujemy nowy od razu, nawet gdy
@@ -46,6 +52,11 @@ export function StatusSelector({ item, className, review, onChanged }: StatusSel
     if (newStatus === currentStatus) return;
 
     setIsUpdating(true);
+    if (newStatus === 'BACKLOG' && inLibrary) {
+      await toggleWishlist(item, !isQueued, onChanged);
+      setIsUpdating(false);
+      return;
+    }
     await changeStatus(item, newStatus, {
       review,
       onChanged: (changed) => {
@@ -80,7 +91,7 @@ export function StatusSelector({ item, className, review, onChanged }: StatusSel
           {statusLabel(currentStatus, type)}
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end" className="w-44 border-zinc-800 bg-zinc-950">
+      <DropdownMenuContent align="end" className="w-52 border-zinc-800 bg-zinc-950">
         {(Object.keys(STATUSES) as Status[]).map((status) => {
           const config = STATUSES[status];
           const Icon = config.icon;
@@ -94,7 +105,11 @@ export function StatusSelector({ item, className, review, onChanged }: StatusSel
               className="cursor-pointer gap-2 focus:bg-zinc-900"
             >
               <Icon className={cn('h-4 w-4', config.color)} />
-              <span className="text-zinc-300">{statusLabel(status, type)}</span>
+              <span className="text-zinc-300">
+                {status === 'BACKLOG' && isQueued
+                  ? 'Usuń z Do sprawdzenia'
+                  : statusLabel(status, type)}
+              </span>
             </DropdownMenuItem>
           );
         })}

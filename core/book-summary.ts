@@ -14,5 +14,6 @@ export function toSummaryMetadata(metadata: BookMetadata): BookMetadata {
 export function toBookMetadata(metadata: BookMetadata | null): BookMetadata {
   const book = withBookFormat(metadata, DEFAULT_BOOK_FORMAT);
   delete book.summary;
+  delete book.wishlistAt; // przestaje czekac na liscie "Do sprawdzenia"
   return book;
 }

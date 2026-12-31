@@ -8,6 +8,7 @@ import { moveSummaryToBooksAction } from '@/actions/media-actions';
 import { BookOpen, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 
+import type { Shelf } from '@/core/shelf';
 import { UnifiedMediaItem } from '@/core/types/media';
 
 import { Button } from '@/components/ui/button';
@@ -15,6 +16,7 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/
 
 import { DeleteMediaButton } from './delete-media-button';
 import { useMediaTexts } from './use-media-texts';
+import { WishlistToggleButton } from './wishlist-toggle-button';
 
 interface SummaryDetailsDialogProps {
   item: UnifiedMediaItem; // rekord z bazy (ID z bazy)
@@ -24,6 +26,8 @@ interface SummaryDetailsDialogProps {
   // Wyszukiwarka trzyma wlasna liste wynikow, wiec musi wiedziec o zmianie.
   onMoved?: (book: UnifiedMediaItem) => void;
   onDeleted?: () => void;
+  onChanged?: (item: UnifiedMediaItem) => void; // wpisanie na liste "Do sprawdzenia" i zdjecie z niej
+  addShelf?: Shelf; // co dodaje wyszukiwarka, z ktorej otwarto okno
 }
 
 // Okno streszczenia: bez statusu, oceny, notatki, formatu i tagow.
@@ -34,6 +38,8 @@ export function SummaryDetailsDialog({
   onOpenChange,
   onMoved,
   onDeleted,
+  onChanged,
+  addShelf,
 }: SummaryDetailsDialogProps) {
   const [open, setOpenState] = useState(defaultOpen);
   const setOpen = (nextOpen: boolean) => {
@@ -122,7 +128,7 @@ export function SummaryDetailsDialog({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2 border-t border-zinc-800 p-4 sm:px-8">
+        <div className="flex flex-wrap items-center gap-2 border-t border-zinc-800 p-4 sm:px-8">
           <DeleteMediaButton
             id={item.externalId}
             title={item.title}
@@ -132,7 +138,12 @@ export function SummaryDetailsDialog({
               setOpen(false);
               onDeleted?.();
             }}
-            className="text-zinc-400 hover:bg-red-950/30 hover:text-red-400"
+            className="mr-auto text-zinc-400 hover:bg-red-950/30 hover:text-red-400"
+          />
+          <WishlistToggleButton
+            item={item}
+            primary={addShelf === 'wishlist'}
+            onChanged={onChanged}
           />
           <Button
             size="lg"

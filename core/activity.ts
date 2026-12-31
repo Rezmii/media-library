@@ -1,3 +1,5 @@
+import { wishlistAtOf } from '@/core/shelf';
+
 // Klucz sortowania list ("Data", najnowsze na gorze). Uzywany przez sort w
 // repozytorium i przez sort po stronie klienta (mapper -> activityTs).
 //
@@ -23,4 +25,11 @@ export function sortTimestamp(item: {
     item.completedAt?.getTime() ?? 0,
     Number.isFinite(progress) ? progress : 0
   );
+}
+
+// Kolejnosc na liscie "Do sprawdzenia". Pozycja z biblioteki ma na niej osobne miejsce,
+// zeby przeciaganie nie ruszalo jej w bibliotece.
+export function wishlistTimestamp(item: Parameters<typeof sortTimestamp>[0]): number {
+  const wishlistAt = wishlistAtOf(item.metadata);
+  return wishlistAt ? Date.parse(wishlistAt) : sortTimestamp(item);
 }

@@ -11,7 +11,10 @@ import type { UnifiedMediaItem } from '@/core/types/media';
 // Optymistyczne pozycje po przeciagnieciu (id -> nowy activityTs), zanim
 // serwer odda odswiezone dane. Trzymamy je razem z `items`, dla ktorych powstaly —
 // nowe `items` z serwera automatycznie je uniewazniaja.
-export function useManualOrder(items: UnifiedMediaItem[]) {
+export function useManualOrder(
+  items: UnifiedMediaItem[],
+  shelf: 'library' | 'wishlist' = 'library'
+) {
   const [overrideState, setOverrideState] = useState<{
     base: UnifiedMediaItem[];
     map: Record<string, number>;
@@ -50,13 +53,16 @@ export function useManualOrder(items: UnifiedMediaItem[]) {
         return next;
       });
 
-      const res = await reorderMediaAction(updates.map((u) => ({ id: u.id, orderAt: u.ts })));
+      const res = await reorderMediaAction(
+        updates.map((u) => ({ id: u.id, orderAt: u.ts })),
+        shelf
+      );
       if (!res.success) {
         setOrderOverrides(previous);
         toast.error('Nie udało się zapisać kolejności');
       }
     },
-    [orderOverrides, setOrderOverrides]
+    [orderOverrides, setOrderOverrides, shelf]
   );
 
   return { orderedItems, handleReorder };

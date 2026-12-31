@@ -6,6 +6,7 @@ import type { MediaType } from '@prisma/client';
 import { BookOpen, Bookmark, Disc, Film, Gamepad2, Tv } from 'lucide-react';
 
 import { matchesAllWords } from '@/core/library-search';
+import { shelfOf } from '@/core/shelf';
 import { UnifiedMediaItem } from '@/core/types/media';
 
 import { cn } from '@/lib/utils';
@@ -15,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { DashboardHeader } from '../dashboard-header';
 import { LocalSearchBar } from '../local-search-bar';
 import { MediaDetailsDialog } from '../media-details-dialog';
+import { SummaryDetailsDialog } from '../summary-details-dialog';
 import { useManualOrder } from '../use-manual-order';
 import { type WishlistGroup, WishlistSection } from './wishlist-section';
 
@@ -32,11 +34,28 @@ const CLOSE_ANIMATION = 300;
 export function WishlistView({ items }: { items: UnifiedMediaItem[] }) {
   const [selectedType, setSelectedType] = useState<MediaType | null>(null);
   const [query, setQuery] = useState('');
-  const { orderedItems, handleReorder } = useManualOrder(items);
+  const { orderedItems, handleReorder } = useManualOrder(items, 'wishlist');
 
   // Okno jest poza kartą: po „Zaczynam” karta znika z listy, a okno ma się normalnie zamknąć.
   const [openedItem, setOpenedItem] = useState<UnifiedMediaItem | null>(null);
   const openedId = openedItem?.externalId;
+  const OpenedDialog =
+    openedItem && shelfOf(openedItem) === 'summaries' ? SummaryDetailsDialog : MediaDetailsDialog;
+
+  // Po zdjęciu z listy nie ma jej już w `items`, a otwarte okno ma pokazać nowy stan
+  const handleChanged = (changed: UnifiedMediaItem) =>
+    setOpenedItem((prev) =>
+      prev && prev.externalId === changed.externalId && shelfOf(prev) === shelfOf(changed)
+        ? changed
+        : prev
+    );
+  const handleOpenChange = (open: boolean) => {
+    if (open) return;
+    setTimeout(
+      () => setOpenedItem((prev) => (prev?.externalId === openedId ? null : prev)),
+      CLOSE_ANIMATION
+    );
+  };
 
   const lists = useMemo(() => {
     const byType = new Map<MediaType, UnifiedMediaItem[]>();
@@ -131,17 +150,12 @@ export function WishlistView({ items }: { items: UnifiedMediaItem[] }) {
       )}
 
       {openedItem && (
-        <MediaDetailsDialog
+        <OpenedDialog
           key={openedId}
           item={items.find((item) => item.externalId === openedId) ?? openedItem}
           defaultOpen
-          onOpenChange={(open) => {
-            if (open) return;
-            setTimeout(
-              () => setOpenedItem((prev) => (prev?.externalId === openedId ? null : prev)),
-              CLOSE_ANIMATION
-            );
-          }}
+          onOpenChange={handleOpenChange}
+          onChanged={handleChanged}
         />
       )}
     </div>

@@ -2,11 +2,11 @@
 import { PrismaPg } from '@prisma/adapter-pg';
 import { MediaItem, MediaType, Prisma, PrismaClient, Status, Tag } from '@prisma/client';
 
-import { sortTimestamp } from '@/core/activity';
+import { sortTimestamp, wishlistTimestamp } from '@/core/activity';
 import { type BookFormat, type BookMetadata, withBookFormat } from '@/core/book-format';
 import { isSummary, toBookMetadata } from '@/core/book-summary';
 import type { LibraryEntry } from '@/core/library-search';
-import { type Shelf, defaultStatus, shelfOf } from '@/core/shelf';
+import { type Shelf, defaultStatus, isOnWishlist, shelfOf, wishlistAtOf } from '@/core/shelf';
 import { TagInput, manualTagCategory } from '@/core/tags';
 import type { MediaTexts, ReviewChanges } from '@/core/types/media';
 
@@ -67,7 +67,11 @@ async function deleteUnusedTags(names: string[]) {
 // Edycje (ulubione/ocena/notatka) nie ruszaja zadnej z tych dat.
 // Drugorzedny klucz: stabilne id (UUID), malejaco.
 function byActivity(a: MediaItem, b: MediaItem): number {
-  const diff = sortTimestamp(b) - sortTimestamp(a);
+  return byTimestamp(sortTimestamp, a, b);
+}
+
+function byTimestamp(timestamp: (item: MediaItem) => number, a: MediaItem, b: MediaItem): number {
+  const diff = timestamp(b) - timestamp(a);
   if (diff !== 0) return diff;
   return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
 }
@@ -77,14 +81,35 @@ const WISHLIST_GAP_MS = 1000;
 // Nowa pozycja staje na koncu swojej listy "Do sprawdzenia"
 async function endOfWishlist(type: MediaType): Promise<Date> {
   const last = (await mediaRepository.getWishlist(type)).at(-1);
-  return last ? new Date(sortTimestamp(last) - WISHLIST_GAP_MS) : new Date();
+  return last ? new Date(wishlistTimestamp(last) - WISHLIST_GAP_MS) : new Date();
 }
+
+// Pola `metadata`, ktore zmieniaja sie razem ze statusem albo wpisaniem na liste
+const SNAPSHOT_MARKS = ['wishlistAt', 'lastProgressAt', 'summary', 'flags'] as const;
 
 // Tyle trzeba, zeby cofnac zmiane statusu bez utraty dat.
 export type StatusSnapshot = Pick<
   MediaItem,
   'status' | 'createdAt' | 'completedAt' | 'abandonedAt' | 'orderAt'
->;
+> & { marks: Partial<Record<(typeof SNAPSHOT_MARKS)[number], unknown>> };
+
+function snapshotOf(item: MediaItem): StatusSnapshot {
+  const metadata = metadataOf(item);
+  return {
+    status: item.status,
+    createdAt: item.createdAt,
+    completedAt: item.completedAt,
+    abandonedAt: item.abandonedAt,
+    orderAt: item.orderAt,
+    marks: Object.fromEntries(
+      SNAPSHOT_MARKS.filter((key) => key in metadata).map((key) => [key, metadata[key]])
+    ),
+  };
+}
+
+function metadataOf(item: Pick<MediaItem, 'metadata'>): Record<string, unknown> {
+  return { ...(item.metadata as Record<string, unknown> | null) };
+}
 
 export const mediaRepository = {
   // Streszczenia ksiazek — jedyne miejsce, ktore je zwraca jako liste.
@@ -99,10 +124,16 @@ export const mediaRepository = {
   // Lista "Do sprawdzenia" w ustalonej kolejnosci — jedyne miejsce, ktore zwraca ja jako liste.
   getWishlist: async (type?: MediaType) => {
     const rows = await db.mediaItem.findMany({
-      where: { type, status: 'BACKLOG' },
+      where: {
+        type,
+        OR: [
+          { status: 'BACKLOG' },
+          { metadata: { path: ['wishlistAt'], not: Prisma.AnyNull } }, // takze z biblioteki
+        ],
+      },
       include: { tags: true },
     });
-    return rows.filter((i) => shelfOf(i) === 'wishlist').sort(byActivity);
+    return rows.filter(isOnWishlist).sort((a, b) => byTimestamp(wishlistTimestamp, a, b));
   },
 
   // Cala biblioteka albo jeden typ. Bez streszczen ksiazek (patrz getSummaries) i bez listy
@@ -228,44 +259,91 @@ export const mediaRepository = {
   // czyscimy reczna pozycje (orderAt), wiec element wskakuje na gore. Cofniecie
   // statusu z COMPLETED czysci completedAt. Tak samo abandonedAt przy ABANDONED.
   // createdAt NIE jest ruszany, z jednym wyjatkiem: pozycja z "Do sprawdzenia" trafia do
-  // biblioteki jak nowo dodana, z dzisiejsza data. `previous` sluzy do cofniecia zmiany.
+  // biblioteki jak nowo dodana, z dzisiejsza data (streszczenie staje sie wtedy ksiazka).
+  // Pozycja z biblioteki nie cofa sie do BACKLOG, tylko trafia na liste dodatkowo, a kazda
+  // zmiana statusu ja z listy zdejmuje. `previous` sluzy do cofniecia zmiany.
   updateStatus: async (id: string, status: Status) => {
     const current = await db.mediaItem.findUniqueOrThrow({
       where: { id },
       include: { tags: true },
     });
-    const previous: StatusSnapshot = {
-      status: current.status,
-      createdAt: current.createdAt,
-      completedAt: current.completedAt,
-      abandonedAt: current.abandonedAt,
-      orderAt: current.orderAt,
-    };
-    if (current.status === status) return { item: current, previous };
+    const previous = snapshotOf(current);
+    if (status === 'BACKLOG') return mediaRepository.setWishlisted(id, true);
+
+    const wasQueued = !!wishlistAtOf(current.metadata);
+    const statusChanged = current.status !== status;
+    if (!statusChanged && !wasQueued) return { item: current, previous };
 
     const now = new Date();
     const completed = status === 'COMPLETED';
-    const leavesWishlist = shelfOf(current) === 'wishlist';
+    const entersLibrary = shelfOf(current) !== 'library';
+    // Powrot do pozycji z listy to postep, wiec wskakuje ona na gore biblioteki
+    const resumed = wasQueued && status !== 'ABANDONED';
+
+    let metadata = metadataOf(current);
+    if (isSummary(metadata)) metadata = toBookMetadata(metadata as BookMetadata);
+    delete metadata.wishlistAt;
+    if (resumed) metadata.lastProgressAt = now.toISOString();
+
     const item = await db.mediaItem.update({
       where: { id },
       data: {
         status,
-        completedAt: completed ? now : null,
-        abandonedAt: status === 'ABANDONED' ? now : null,
-        ...((completed || leavesWishlist) && { orderAt: null }),
-        ...(leavesWishlist && { createdAt: now }),
-        ...(status === 'BACKLOG' && { orderAt: await endOfWishlist(current.type) }),
+        // Film obejrzany ponownie zachowuje date pierwszego ukonczenia
+        ...(statusChanged && {
+          completedAt: completed ? now : null,
+          abandonedAt: status === 'ABANDONED' ? now : null,
+        }),
+        ...((completed || entersLibrary || resumed) && { orderAt: null }),
+        ...(entersLibrary && { createdAt: now }),
+        ...(wasQueued && { metadata: metadata as Prisma.InputJsonObject }),
       },
       include: { tags: true },
     });
     return { item, previous };
   },
 
+  // Wpisanie pozycji z biblioteki albo streszczenia na koniec listy "Do sprawdzenia" i zdjecie
+  // z niej. Pozycji, ktora jest tylko na liscie (BACKLOG), to nie dotyczy.
+  setWishlisted: async (id: string, wishlisted: boolean) => {
+    const current = await db.mediaItem.findUniqueOrThrow({
+      where: { id },
+      include: { tags: true },
+    });
+    const previous = snapshotOf(current);
+    if (shelfOf(current) === 'wishlist' || isOnWishlist(current) === wishlisted) {
+      return { item: current, previous };
+    }
+
+    const metadata = metadataOf(current);
+    if (wishlisted) metadata.wishlistAt = (await endOfWishlist(current.type)).toISOString();
+    else delete metadata.wishlistAt;
+    const item = await db.mediaItem.update({
+      where: { id },
+      data: { metadata: metadata as Prisma.InputJsonObject },
+      include: { tags: true },
+    });
+    return { item, previous };
+  },
+
   restoreStatus: async (id: string, snapshot: StatusSnapshot) => {
-    const { status, createdAt, completedAt, abandonedAt, orderAt } = snapshot;
+    const { status, createdAt, completedAt, abandonedAt, orderAt, marks } = snapshot;
+    const current = await db.mediaItem.findUniqueOrThrow({ where: { id } });
+    const metadata = metadataOf(current);
+    SNAPSHOT_MARKS.forEach((key) => {
+      if (key in marks) metadata[key] = marks[key];
+      else delete metadata[key];
+    });
     return db.mediaItem.update({
       where: { id },
-      data: { status, createdAt, completedAt, abandonedAt, orderAt },
+      data: {
+        status,
+        createdAt,
+        completedAt,
+        abandonedAt,
+        orderAt,
+        metadata: metadata as Prisma.InputJsonObject,
+      },
       include: { tags: true },
     });
   },
@@ -278,6 +356,25 @@ export const mediaRepository = {
           where: { id: u.id },
           data: { orderAt: u.orderAt },
         })
+      )
+    );
+  },
+
+  // Kolejnosc na liscie "Do sprawdzenia". Pozycja z biblioteki ma tu wlasne miejsce
+  // (metadata.wishlistAt), wiec jej kolejnosc w bibliotece sie nie zmienia.
+  setWishlistOrder: async (updates: { id: string; orderAt: Date }[]) => {
+    const rows = await db.mediaItem.findMany({
+      where: { id: { in: updates.map((u) => u.id) } },
+      select: { id: true, metadata: true },
+    });
+    const queued = new Set(rows.filter((r) => wishlistAtOf(r.metadata)).map((r) => r.id));
+    return db.$transaction(
+      updates.map(({ id, orderAt }) =>
+        queued.has(id)
+          ? db.$executeRaw`UPDATE "MediaItem"
+              SET metadata = jsonb_set(metadata, '{wishlistAt}', to_jsonb(${orderAt.toISOString()}::text))
+              WHERE id = ${id} AND metadata->>'wishlistAt' IS NOT NULL`
+          : db.mediaItem.updateMany({ where: { id, status: 'BACKLOG' }, data: { orderAt } })
       )
     );
   },

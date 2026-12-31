@@ -4,10 +4,12 @@ import { useState } from 'react';
 
 import Image from 'next/image';
 
+import { STATUSES, statusLabel } from '@/config/statuses';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { GripVertical, Loader2 } from 'lucide-react';
 
+import { shelfOf } from '@/core/shelf';
 import { UnifiedMediaItem } from '@/core/types/media';
 
 import { coverLoader } from '@/lib/cover-url';
@@ -37,6 +39,14 @@ function getSubtitle({ metadata, releaseDate }: UnifiedMediaItem) {
     .join(' · ');
 }
 
+// Skąd jest pozycja, którą masz już w bibliotece
+function getOwnedLabel(item: UnifiedMediaItem) {
+  const shelf = shelfOf(item);
+  if (shelf === 'summaries') return { label: 'Streszczenie', color: 'text-amber-400' };
+  if (shelf === 'wishlist' || !item.status) return null;
+  return { label: statusLabel(item.status, item.type), color: STATUSES[item.status].color };
+}
+
 export function WishlistCard({ item, position, sortable, onOpen, className }: WishlistCardProps) {
   const changeStatus = useStatusChange();
   const [isSaving, setIsSaving] = useState(false);
@@ -51,8 +61,10 @@ export function WishlistCard({ item, position, sortable, onOpen, className }: Wi
     isDragging,
   } = useSortable({ id: item.externalId, disabled: !sortable });
 
-  const { label, icon: Icon, status } = wishlistNextStep(item.type);
+  const { label, icon: Icon, status } = wishlistNextStep(item);
   const isNextUp = position <= NEXT_UP;
+  const owned = getOwnedLabel(item);
+  const subtitle = getSubtitle(item);
 
   const handleNextStep = async () => {
     setIsSaving(true);
@@ -109,7 +121,11 @@ export function WishlistCard({ item, position, sortable, onOpen, className }: Wi
             {item.title}
           </button>
         </h3>
-        <p className="mt-0.5 truncate text-xs text-zinc-400">{getSubtitle(item)}</p>
+        <p className="mt-0.5 truncate text-xs text-zinc-400">
+          {owned && <span className={cn('font-medium', owned.color)}>{owned.label}</span>}
+          {owned && subtitle && ' · '}
+          {subtitle}
+        </p>
         <Button
           variant="outline"
           size="sm"

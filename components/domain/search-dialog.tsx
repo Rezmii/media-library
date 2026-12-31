@@ -9,7 +9,7 @@ import { MediaType } from '@prisma/client';
 import { Loader2, RotateCw, Search } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { type Shelf, shelfOf } from '@/core/shelf';
+import { type Shelf, isOnWishlist, shelfOf } from '@/core/shelf';
 import { ReviewChanges, UnifiedMediaItem } from '@/core/types/media';
 
 import { MediaDetailsDialog } from '@/components/domain/media-details-dialog';
@@ -53,6 +53,12 @@ const SEARCHED_TITLES: Record<MediaType | 'ALL', string> = {
   ALBUM: 'albumu',
   ALL: 'gry, filmu, książki...',
 };
+
+// Dodając „Do sprawdzenia”, liczy się tylko ta lista: pozycję z biblioteki też można na nią wpisać.
+function isAddedTo(shelf: Shelf, { isAdded, libraryItem }: UnifiedMediaItem): boolean {
+  if (shelf === 'wishlist' && libraryItem) return isOnWishlist(libraryItem);
+  return !!isAdded;
+}
 
 export function SearchDialog({ children, shelf = 'library', type }: SearchDialogProps) {
   const pathname = usePathname();
@@ -233,8 +239,10 @@ export function SearchDialog({ children, shelf = 'library', type }: SearchDialog
                     item={item.libraryItem}
                     onMoved={(book) => setLibraryItem(item, book)}
                     onDeleted={() => setLibraryItem(item, undefined)}
+                    onChanged={(changed) => setLibraryItem(item, changed)}
+                    addShelf={shelf}
                   >
-                    <MediaCard item={item} isAdded />
+                    <MediaCard item={item} addShelf={shelf} isAdded={isAddedTo(shelf, item)} />
                   </SummaryDetailsDialog>
                 ) : (
                   <MediaDetailsDialog
@@ -247,7 +255,7 @@ export function SearchDialog({ children, shelf = 'library', type }: SearchDialog
                       item={item}
                       onAdd={addItem}
                       addShelf={shelf}
-                      isAdded={item.isAdded || false}
+                      isAdded={isAddedTo(shelf, item)}
                     />
                   </MediaDetailsDialog>
                 )}

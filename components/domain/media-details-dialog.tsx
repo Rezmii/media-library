@@ -28,7 +28,7 @@ import { toast } from 'sonner';
 import { hasBookData, resolveBookData } from '@/core/book-data';
 import { type BookFormat, bookFormatOf } from '@/core/book-format';
 import { isSeriesFinished, isSeriesFullyWatched } from '@/core/series';
-import { type Shelf, shelfOf } from '@/core/shelf';
+import { type Shelf, isOnWishlist, shelfOf } from '@/core/shelf';
 import { UnifiedMediaDetails, UnifiedMediaItem } from '@/core/types/media';
 
 import { coverLoader, coverUrl } from '@/lib/cover-url';
@@ -55,6 +55,7 @@ import { StatusSelector } from './status-selector';
 import { TagManager } from './tag-manager';
 import { useMediaTexts } from './use-media-texts';
 import { useStatusChange } from './use-status-change';
+import { WishlistToggleButton } from './wishlist-toggle-button';
 import { wishlistNextStep } from './wishlist/wishlist-next-step';
 
 const ADD_LABELS: Record<Shelf, string> = {
@@ -113,7 +114,9 @@ export function MediaDetailsDialog({
   // Edycja tylko dla rekordu z bazy (ma status). Wynik wyszukiwania oznaczony "juz masz",
   // ale bez rekordu, nie moze niczego zapisywac — ID z API nie istnieje w bazie.
   const inLibrary = !!item.isAdded && !!item.status;
+  // Tylko na liscie "Do sprawdzenia" (isWishlisted) albo z biblioteki, ale tez na liscie
   const isWishlisted = inLibrary && shelfOf(item) === 'wishlist';
+  const isQueued = inLibrary && !isWishlisted && isOnWishlist(item);
   const changeStatus = useStatusChange();
 
   const [open, setOpenState] = useState(defaultOpen);
@@ -356,11 +359,15 @@ export function MediaDetailsDialog({
     if (shelfOf(changed) !== shelfOf(item)) handleOpenChange(false);
   };
 
-  const nextStep = wishlistNextStep(item.type);
+  const nextStep = wishlistNextStep(item);
   const handleNextStep = async () => {
     setIsSaving(true);
-    await changeStatus(item, nextStep.status, { review: true, onChanged: handleStatusChanged });
+    const changed = await changeStatus(item, nextStep.status, {
+      review: true,
+      onChanged: handleStatusChanged,
+    });
     setIsSaving(false);
+    if (changed && isQueued) handleOpenChange(false);
   };
 
   const handleAddFromModal = async (shelf: Shelf) => {
@@ -870,7 +877,14 @@ export function MediaDetailsDialog({
                     onSuccess={() => setOpen(false)}
                     className="text-zinc-400 hover:bg-red-950/30 hover:text-red-400"
                   />
-                  {isWishlisted && (
+                  {!isWishlisted && (
+                    <WishlistToggleButton
+                      item={item}
+                      primary={addShelf === 'wishlist'}
+                      onChanged={handleStatusChanged}
+                    />
+                  )}
+                  {(isWishlisted || isQueued) && (
                     <Button
                       onClick={handleNextStep}
                       disabled={isSaving}

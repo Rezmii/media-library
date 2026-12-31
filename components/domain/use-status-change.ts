@@ -45,18 +45,19 @@ export function useStatusChange() {
         toast.error('Nie udało się cofnąć', { description: item.title });
       }
     };
-    const toWishlist = status === 'BACKLOG';
     const fromWishlist = previous.status === 'BACKLOG';
+    // Pozycja z biblioteki wpisana dodatkowo na listę: zmiana statusu ją z niej zdejmuje
+    const fromQueue = !fromWishlist && !!previous.marks.wishlistAt;
 
     if (status === 'COMPLETED' && review) {
-      quickReview.open(changed, { onUndo: fromWishlist ? undo : undefined });
+      quickReview.open(changed, { onUndo: fromWishlist || fromQueue ? undo : undefined });
       return true;
     }
 
     quickReview.close(id); // np. „Ukończone” kliknięte przez pomyłkę i cofnięte
-    if (toWishlist || fromWishlist) {
+    if (fromWishlist || fromQueue) {
       toast.success(
-        toWishlist ? 'Przeniesiono do zakładki Do sprawdzenia' : 'Przeniesiono do biblioteki',
+        fromWishlist ? 'Przeniesiono do biblioteki' : 'Usunięto z listy Do sprawdzenia',
         {
           description: `${item.title} · ${statusLabel(status, item.type)}`,
           duration: UNDO_DURATION,

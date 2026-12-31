@@ -273,6 +273,18 @@ async function collectTypeTags(item: UnifiedMediaItem): Promise<TagInput[]> {
 // shelf: gdzie pozycja ma trafic (patrz core/shelf.ts); `summaries` tylko dla ksiazek.
 export async function addToLibraryAction(item: UnifiedMediaItem, shelf: Shelf = 'library') {
   try {
+    // Na liste "Do sprawdzenia" mozna wpisac takze to, co juz jest w bibliotece:
+    // ten sam rekord, bez drugiej kopii.
+    if (shelf === 'wishlist') {
+      const key = `${item.type}:${item.externalId}`;
+      const existing = (await mediaRepository.getByLibraryKeys([key])).get(key);
+      if (existing) {
+        const { item: queued } = await mediaRepository.setWishlisted(existing.id, true);
+        revalidatePaths();
+        return { success: true, item: mapDatabaseItemToUnified(queued) };
+      }
+    }
+
     const created = await mediaRepository.create({
       title: item.title,
       type: item.type,
@@ -312,7 +324,19 @@ export async function updateStatusAction(id: string, status: Status) {
   }
 }
 
-// "Cofnij" po zmianie statusu: przywraca tez daty i miejsce na liscie.
+// Pozycja z biblioteki albo streszczenie: wpisanie na liste "Do sprawdzenia" i zdjecie z niej.
+export async function setWishlistedAction(id: string, wishlisted: boolean) {
+  try {
+    const { item, previous } = await mediaRepository.setWishlisted(id, wishlisted);
+    revalidatePaths();
+    return { success: true, item: mapDatabaseItemToUnified(item), previous };
+  } catch (error) {
+    console.error('Błąd zapisu listy Do sprawdzenia:', error);
+    return { success: false, error: 'Nie udało się zapisać zmian' };
+  }
+}
+
+// "Cofnij" po zmianie statusu albo listy: przywraca tez daty i miejsce na liscie.
 export async function restoreStatusAction(id: string, previous: StatusSnapshot) {
   try {
     const item = await mediaRepository.restoreStatus(id, previous);
@@ -451,7 +475,10 @@ export async function setBookFormatAction(id: string, format: BookFormat | null)
 
 // Reczna kolejnosc z przeciagania kart. Przyjmuje nowe znaczniki czasu (ms)
 // dla pozycji z okna zmiany (zwykle jednej, patrz core/reorder.ts).
-export async function reorderMediaAction(updates: { id: string; orderAt: number }[]) {
+export async function reorderMediaAction(
+  updates: { id: string; orderAt: number }[],
+  shelf: 'library' | 'wishlist' = 'library'
+) {
   try {
     if (!Array.isArray(updates) || updates.length === 0 || updates.length > 500) {
       return { success: false };
@@ -462,9 +489,9 @@ export async function reorderMediaAction(updates: { id: string; orderAt: number 
     );
     if (!valid) return { success: false };
 
-    await mediaRepository.setOrderAt(
-      updates.map((u) => ({ id: u.id, orderAt: new Date(u.orderAt) }))
-    );
+    const entries = updates.map((u) => ({ id: u.id, orderAt: new Date(u.orderAt) }));
+    if (shelf === 'wishlist') await mediaRepository.setWishlistOrder(entries);
+    else await mediaRepository.setOrderAt(entries);
     revalidatePaths();
     return { success: true };
   } catch (error) {
