@@ -12,6 +12,17 @@ export function formatDatePl(date: Date): string {
   });
 }
 
+// Data bez godziny z zewnetrznych API ("2027-01-09") slownie: "9 stycznia 2027".
+// UTC, bo taka data nie ma strefy i nie moze przeskoczyc na sasiedni dzien.
+export function formatIsoDate(isoDate: string): string {
+  return new Date(isoDate).toLocaleDateString('pl-PL', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
 const yearMonthFormatter = new Intl.DateTimeFormat('en-US', {
   timeZone: APP_TIME_ZONE,
   year: 'numeric',

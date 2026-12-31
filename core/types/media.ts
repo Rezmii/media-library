@@ -26,17 +26,78 @@ export interface UnifiedMediaItem {
   libraryItem?: UnifiedMediaItem;
 }
 
+export interface SearchMediaResult {
+  items: UnifiedMediaItem[];
+  // Serwisy, ktore nie odpowiedzialy — UI odroznia to od braku wynikow.
+  failedSources: string[];
+}
+
+export interface WatchProvider {
+  name: string;
+  logoUrl: string;
+}
+
+export interface WatchProviders {
+  link: string;
+  subscription: WatchProvider[];
+  paid: WatchProvider[];
+}
+
+// Czesc serii filmow albo gier prosto z API, przed sprawdzeniem biblioteki.
+export interface SeriesPart {
+  externalId: string;
+  title: string;
+  coverUrl: string | null;
+  releaseDate?: string;
+}
+
+export interface RelatedTitles {
+  name: string;
+  items: (SeriesPart & { owned: boolean; current: boolean })[];
+}
+
+// Oceny krytykow w skali 0-100.
+export interface CriticScores {
+  rottenTomatoes?: number;
+  metacritic?: number;
+}
+
 export interface UnifiedMediaDetails {
+  // Czesc danych nie doszla (np. DLC albo zrzuty) — UI proponuje ponowienie.
+  incomplete?: boolean;
+
   // Wspólne
   genres?: string[];
+
+  // Filmy / Seriale / Gry
+  trailerUrl?: string;
+  watch?: WatchProviders;
+  related?: RelatedTitles;
+
+  // Filmy / Seriale (MDBList)
+  criticScores?: CriticScores;
+
+  // Tylko Seriale
+  creators?: string[];
+  nextEpisode?: { date: string; season: number; episode: number };
+
+  // Tylko Gry
+  studio?: string;
+  stores?: { name: string; url: string }[];
+
+  // Tylko Albumy
+  label?: string;
+  fullReleaseDate?: string;
+
+  // Tylko Książki
+  cycle?: { name: string; volume?: string };
 
   // Muzyka
   tracks?: { title: string; duration: number; features: string[] }[];
 
   // Filmy i Seriale (TMDB)
   cast?: { id: number; name: string; character: string; photoUrl: string | null }[];
-  director?: string;
-  directorId?: number;
+  directors?: { id: number; name: string }[];
   runtime?: number;
 
   // Tylko Seriale
