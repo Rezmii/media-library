@@ -2,7 +2,6 @@
 // Szczegoly pozycji do okna: dane z zewnetrznych API (pamietane do konca dnia)
 // i zawsze swieza informacja, co z nich jest w bibliotece.
 import { MediaType } from '@prisma/client';
-import { unstable_cache } from 'next/cache';
 
 import { mapDatabaseItemToUnified } from '@/core/mappers/media-mapper';
 import { RelatedTitles, SeriesPart, UnifiedMediaDetails } from '@/core/types/media';
@@ -12,23 +11,9 @@ import { openLibraryClient } from '@/lib/api-clients/open-library';
 import { rawgClient } from '@/lib/api-clients/rawg';
 import { spotifyClient } from '@/lib/api-clients/spotify';
 import { tmdbClient } from '@/lib/api-clients/tmdb';
+import { getBookData } from '@/lib/book-data';
+import { cachedForDay } from '@/lib/cached-for-day';
 import { mediaRepository } from '@/lib/db/media-repository';
-
-// Wynik musi przejsc przez JSON (bez Map i Date). Rzucony blad nie jest zapamietywany.
-// Dzien w kluczu, bo Next po uplywie `revalidate` oddaje jeszcze raz stara wartosc —
-// tytul otwarty po miesiacu pokazalby dawny "nastepny odcinek". Wdrozenie w kluczu,
-// bo pamiec na Vercelu je przezywa, a nowy kod moze oczekiwac innych pol.
-function cachedForDay<Args extends unknown[], Result>(
-  name: string,
-  load: (...args: Args) => Promise<Result>
-) {
-  return (...args: Args): Promise<Result> => {
-    const day = new Date().toISOString().slice(0, 10);
-    return unstable_cache(load, [name, day, process.env.VERCEL_DEPLOYMENT_ID ?? ''], {
-      revalidate: 86400,
-    })(...args);
-  };
-}
 
 const getTmdbDetails = cachedForDay('tmdb-details', tmdbClient.getDetails);
 const getCollection = cachedForDay('tmdb-collection', tmdbClient.getCollection);
@@ -83,7 +68,8 @@ async function attachLibraryAdditions(
 
 export async function getMediaDetails(
   externalId: string,
-  type: MediaType
+  type: MediaType,
+  book?: { title: string; author: string } // tylko ksiazka bez zapisanych danych wydania
 ): Promise<UnifiedMediaDetails> {
   let incomplete = false;
 
@@ -99,8 +85,17 @@ export async function getMediaDetails(
     case 'ALBUM':
       return getAlbumDetails(externalId);
 
-    case 'BOOK':
-      return { cycle: (await getCycle(externalId)) ?? undefined };
+    case 'BOOK': {
+      const [cycle, bookData] = await Promise.all([
+        optional(getCycle(externalId), null),
+        book && getBookData({ externalId, ...book }),
+      ]);
+      return {
+        ...bookData,
+        cycle: cycle ?? undefined,
+        incomplete: incomplete || bookData?.incomplete,
+      };
+    }
 
     case 'MOVIE':
     case 'SERIES': {

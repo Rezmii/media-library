@@ -1,5 +1,6 @@
 import { MediaType } from '@prisma/client';
 
+import { type BookData } from '@/core/book-data';
 import { isSeriesFinished } from '@/core/series';
 import { UnifiedMediaDetails } from '@/core/types/media';
 
@@ -19,6 +20,20 @@ function LinkList({ links }: { links: { name: string; url: string }[] }) {
       </a>
     </span>
   ));
+}
+
+function buildBookFacts({ publisher, translators = [] }: BookData): Fact[] {
+  const facts: Fact[] = [];
+
+  if (publisher) facts.push({ label: 'Wydawca', value: publisher });
+  if (translators.length > 0) {
+    facts.push({
+      label: translators.length > 1 ? 'Tłumacze' : 'Tłumacz',
+      value: translators.join(', '),
+    });
+  }
+
+  return facts;
 }
 
 function buildFacts(type: MediaType, details: UnifiedMediaDetails): Fact[] {
@@ -56,7 +71,7 @@ function buildFacts(type: MediaType, details: UnifiedMediaDetails): Fact[] {
     facts.push({ label: creators.length > 1 ? 'Twórcy' : 'Twórca', value: creators.join(', ') });
   }
   if (studio) facts.push({ label: 'Studio', value: studio });
-  if (publisher) facts.push({ label: 'Wydawca', value: publisher });
+  if (type === 'GAME' && publisher) facts.push({ label: 'Wydawca', value: publisher });
   if (stores?.length) facts.push({ label: 'Sklepy', value: <LinkList links={stores} /> });
   if (cycle) {
     facts.push({
@@ -68,6 +83,17 @@ function buildFacts(type: MediaType, details: UnifiedMediaDetails): Fact[] {
   return facts;
 }
 
-export function MediaFacts({ type, details }: { type: MediaType; details: UnifiedMediaDetails }) {
-  return <FactList facts={buildFacts(type, details)} />;
+interface MediaFactsProps {
+  type: MediaType;
+  details: UnifiedMediaDetails | null;
+  bookData: BookData | null; // tylko dla ksiazek
+}
+
+export function MediaFacts({ type, details, bookData }: MediaFactsProps) {
+  const facts = [
+    ...(bookData ? buildBookFacts(bookData) : []),
+    ...(details ? buildFacts(type, details) : []),
+  ];
+
+  return <FactList facts={facts} />;
 }

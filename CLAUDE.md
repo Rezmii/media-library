@@ -61,19 +61,23 @@ External APIs → lib/api-clients/* → actions/media-actions.ts (server actions
 
 Każdy plik eksportuje obiekt `<service>Client` z metodami zwracającymi `UnifiedMediaItem[]` lub szczegóły. Konwencja: search zwraca listę kandydatów, `getDetails` dociąga drugi rzut metadanych.
 
-- **`http.ts`** — każde zapytanie idzie przez `fetchJson(serwis, url, opcje)`: limit czasu i `ApiError`. Klienci rzucają błąd zamiast zwracać pustą listę, żeby UI odróżniał awarię od braku wyników (wyjątek: `google-books.ts` i `bn.ts` tylko uzupełniają książki i zwracają `null`). Adresów nie loguj — zawierają klucze API.
+- **`http.ts`** — każde zapytanie idzie przez `fetchJson(serwis, url, opcje)`: limit czasu i `ApiError`. Klienci rzucają błąd zamiast zwracać pustą listę, żeby UI odróżniał awarię od braku wyników (wyjątek: okładka z `google-books.ts`, która zwraca `null`). Adresów nie loguj — zawierają klucze API.
 
 - `rawg.ts` — gry (szczegóły, sklepy, seria, DLC i zrzuty to osobne zapytania)
 - `tmdb.ts` — filmy i seriale (`searchMoviesAndSeries` rozpina również wyniki typu `person`/`known_for`)
 - `mdblist.ts` — Rotten Tomatoes i Metacritic po numerze TMDB (darmowe konto: 1000 zapytań dziennie)
 - `spotify.ts` — albumy + EPs (filtruje karaoke/tribute; gatunki z artysty tylko przy dodawaniu, jako tagi)
-- `open-library.ts` + `google-books.ts` + `bn.ts` — książki (Open Library jest źródłem prawdy, Google Books i BN uzupełniają opis/strony/wydawcę)
+- `open-library.ts` + `google-books.ts` + `bn.ts` — książki: Open Library do wyszukiwania, BN daje wydawcę, strony i tłumacza polskiego wydania, Google Books opis (i okładkę, gdy Open Library jej nie ma)
 
 `searchMediaAction` w `actions/media-actions.ts` woła klientów równolegle przez `Promise.allSettled`, zwraca `{ items, failedSources }`, łączy wyniki, rankuje przez **Fuse.js** (waga m.in. tytuł > autor > artysta), i oznacza pozycje już obecne w bibliotece przez `getExistingLibraryIds()` (porównanie po `metadata.externalId`).
 
 ### Szczegóły do okna (`lib/media-details.ts`)
 
-Odpowiedzi API są pamiętane do końca dnia (`cachedForDay`), a „masz w bibliotece” zawsze czytane z bazy. Nowe źródło szczegółów owiń w `cachedForDay`; wynik musi przejść przez JSON (bez `Map` i `Date`), a błąd ma być rzucony, bo połknięty zostałby zapamiętany. Nie przenoś tego do server action: `revalidatePath` po każdej ocenie kasowałby pamięć.
+Odpowiedzi API są pamiętane do końca dnia (`cachedForDay` z `lib/cached-for-day.ts`), a „masz w bibliotece” zawsze czytane z bazy. Nowe źródło szczegółów owiń w `cachedForDay`; wynik musi przejść przez JSON (bez `Map` i `Date`), a błąd ma być rzucony, bo połknięty zostałby zapamiętany. Nie przenoś tego do server action: `revalidatePath` po każdej ocenie kasowałby pamięć.
+
+### Dane książki (`lib/book-data.ts`)
+
+Wydawca, strony, tłumacz i opis dochodzą przy dodawaniu i w oknie, nie przy wyszukiwaniu (Google Books ma limit zapytań na minutę). Reguły dopasowania są w `core/book-match.ts`: zgodny autor i tytuł (polski albo oryginalny), bez zbiorów, tomów i audiobooków, a bez pewnego dopasowania nic nie wpisujemy. `metadata.translators` (także pusta lista) znaczy „dane sprawdzone”; gdy go nie ma, okno pobiera je samo (`core/book-data.ts`).
 
 ### Routing (App Router)
 
@@ -94,7 +98,7 @@ Tag       { id, name (unique), items: MediaItem[] }
 - `MediaType`: `GAME | MOVIE | SERIES | BOOK | ALBUM`
 - `Status`: `BACKLOG | IN_PROGRESS | COMPLETED | ABANDONED`
 - **Default status w `mediaRepository.create`**: `COMPLETED` dla `MOVIE`, `IN_PROGRESS` dla pozostałych typów (świadoma asymetria — film po obejrzeniu od razu jest "zakończony", reszta nie).
-- `metadata` (Json) trzyma typowo: `externalId`, `releaseDate`, `originalTitle`, `author`, `artist`, `description`, `pageCount`, `publisher`, `completedSeasons` (tablica numerów sezonów dla SERIES) — pola zależą od typu i nie są typowane przez Prisma. Zmiana kształtu = trzeba zaktualizować mapper i konsumentów ręcznie.
+- `metadata` (Json) trzyma typowo: `externalId`, `releaseDate`, `originalTitle`, `author`, `artist`, `description`, `pageCount`, `publisher`, `translators`, `completedSeasons` (tablica numerów sezonów dla SERIES) — pola zależą od typu i nie są typowane przez Prisma. Zmiana kształtu = trzeba zaktualizować mapper i konsumentów ręcznie.
 - `metadata.flags` trzyma oznaczenia z `config/flags.ts` (np. `inCinema`). Format książki to `physical` albo `ebook`, nigdy oba: zapis tylko przez `setBookFormatAction` (`core/book-format.ts`), brak obu = nieoznaczona. Nowa książka dostaje `ebook` w `addToLibraryAction`.
 - Streszczenie książki to `BOOK` z `metadata.summary: true` (`core/book-summary.ts`). `mediaRepository.getAll` pomija streszczenia, zwraca je tylko `getSummaries`; `getLibraryKeys` i `getByLibraryKeys` je zawierają, bo wyszukiwarka oznacza „masz streszczenie”. Nowe zapytanie, które omija `getAll`, musi je odfiltrować samo.
 - **Serial jest `COMPLETED` dopiero, gdy się zakończył (TMDB `Ended`/`Canceled`) i wszystkie sezony są obejrzane** — reguła w `core/series.ts`. Obejrzenie wszystkiego, co dotąd wyszło, zostawia go w `IN_PROGRESS`.

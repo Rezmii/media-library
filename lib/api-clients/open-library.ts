@@ -58,6 +58,31 @@ export const openLibraryClient = {
     };
   },
 
+  // Tytul oryginalu i polskiego wydania — do szukania w innych katalogach.
+  getTitles: async (workId: string): Promise<string[]> => {
+    const params = new URLSearchParams({
+      q: `key:/works/${workId}`,
+      lang: 'pl',
+      limit: '1',
+      // Bez pola `key` Open Library oddaje pusta liste wydan.
+      fields: 'key,title,editions,editions.title,editions.language',
+    });
+
+    const data = await fetchJson<{
+      docs: {
+        title: string;
+        editions?: { docs: { title: string; language?: string[] }[] };
+      }[];
+    }>('Open Library', `${BASE_URL}?${params.toString()}`, {
+      headers: { 'User-Agent': 'MediaLibraryApp/1.0' },
+    });
+
+    const doc = data.docs[0];
+    if (!doc) return [];
+    const polish = doc.editions?.docs.find(({ language }) => language?.includes('pol'));
+    return polish ? [doc.title, polish.title] : [doc.title];
+  },
+
   searchBooks: async (query: string): Promise<UnifiedMediaItem[]> => {
     const params = new URLSearchParams({
       q: query,

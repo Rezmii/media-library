@@ -15,12 +15,12 @@ import { toSummaryMetadata } from '@/core/book-summary';
 import { mapDatabaseItemToUnified } from '@/core/mappers/media-mapper';
 import { SearchMediaResult, UnifiedMediaItem } from '@/core/types/media';
 
-import { bnClient } from '@/lib/api-clients/bn';
 import { googleBooksClient } from '@/lib/api-clients/google-books';
 import { openLibraryClient } from '@/lib/api-clients/open-library';
 import { rawgClient } from '@/lib/api-clients/rawg';
 import { spotifyClient } from '@/lib/api-clients/spotify';
 import { tmdbClient } from '@/lib/api-clients/tmdb';
+import { getBookData } from '@/lib/book-data';
 import { mediaRepository } from '@/lib/db/media-repository';
 
 function revalidatePaths() {
@@ -99,36 +99,20 @@ export async function searchMediaAction(
 
     if (safeType === 'ALL' || safeType === 'BOOK') {
       const olPromise = openLibraryClient.searchBooks(query).then(async (books) => {
-        const enrichedBooks = await Promise.all(
-          books.map(async (book) => {
-            const needsEnrichment =
-              !book.metadata.description || !book.coverUrl || !book.metadata.pageCount;
-
-            if (needsEnrichment) {
-              const googleData = await googleBooksClient.enrichBookData(
-                book.metadata.isbn,
-                book.title,
-                book.metadata.author
-              );
-
-              if (googleData) {
-                if (!book.metadata.description) book.metadata.description = googleData.description;
-                if (!book.metadata.pageCount) book.metadata.pageCount = googleData.pageCount;
-                if (!book.metadata.googleRating)
-                  book.metadata.googleRating = googleData.averageRating;
-                if (!book.coverUrl && googleData.thumbnail) book.coverUrl = googleData.thumbnail;
-              }
-
-              if (!book.metadata.publisher) {
-                const bnData = await bnClient.findBook(book.title, book.metadata.author);
-                if (bnData) book.metadata.publisher = bnData.publisher;
-              }
-            }
-            return book;
-          })
+        // Opis i dane wydania dochodza dopiero w oknie i przy dodawaniu (lib/book-data.ts).
+        return Promise.all(
+          books.map(async (book) =>
+            book.coverUrl
+              ? book
+              : {
+                  ...book,
+                  coverUrl: await googleBooksClient.findCover({
+                    titles: [book.title],
+                    author: book.metadata.author,
+                  }),
+                }
+          )
         );
-
-        return enrichedBooks;
       });
 
       sources.push({ label: 'Open Library (książki)', results: olPromise });
@@ -189,6 +173,18 @@ function initialMetadata(item: UnifiedMediaItem, asSummary: boolean) {
     : withBookFormat(item.metadata, DEFAULT_BOOK_FORMAT);
 }
 
+// Opis, wydawca, strony i tlumacz. Gdy katalog nie odpowiada, ksiazka i tak sie dodaje,
+// a bez listy tlumaczy okno samo ponowi pobieranie (core/book-data.ts).
+async function loadBookMetadata({ externalId, title, metadata }: UnifiedMediaItem) {
+  const { incomplete, translators, ...data } = await getBookData({
+    externalId,
+    title,
+    author: metadata.author,
+  });
+  const known = Object.fromEntries(Object.entries(data).filter(([, value]) => value));
+  return incomplete ? known : { ...known, translators };
+}
+
 // asSummary: tylko dla ksiazek — zapis jako streszczenie (patrz core/book-summary.ts).
 export async function addToLibraryAction(item: UnifiedMediaItem, asSummary = false) {
   try {
@@ -229,6 +225,7 @@ export async function addToLibraryAction(item: UnifiedMediaItem, asSummary = fal
       coverUrl: item.coverUrl ?? undefined,
       metadata: {
         ...initialMetadata(item, asSummary),
+        ...(item.type === 'BOOK' && (await loadBookMetadata(item))),
         externalId: item.externalId,
         releaseDate: item.releaseDate,
       },

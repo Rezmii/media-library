@@ -91,6 +91,8 @@ export interface UnifiedMediaDetails {
 
   // Tylko Książki
   cycle?: { name: string; volume?: string };
+  translators?: string[];
+  pageCount?: number;
 
   // Muzyka
   tracks?: { title: string; duration: number; features: string[] }[];
@@ -122,7 +124,7 @@ export interface UnifiedMediaDetails {
     libraryItem?: UnifiedMediaItem; // gdy DLC juz jest w bibliotece
   }[];
 
-  // Tylko Gry — wydawca (z RAWG game details)
+  // Gry (RAWG) i ksiazki (BN)
   publisher?: string;
 
   // Filmy / Seriale / Gry — zrzuty ekranu (max 4)

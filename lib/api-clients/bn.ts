@@ -1,35 +1,39 @@
-// lib/api-clients/bn.ts
+import {
+  BnRecord,
+  BookQuery,
+  PolishEdition,
+  mainTitle,
+  pickPolishEdition,
+  surnameOf,
+} from '@/core/book-match';
+
 import { fetchJson } from './http';
 
 const BASE_URL = 'https://data.bn.org.pl/api/institutions/bibs.json';
 
-interface BnResponse {
-  bibs?: { publisher?: string; place?: string; isbnIssn?: string }[];
+async function searchRecords(author: string, title?: string): Promise<BnRecord[]> {
+  const params = new URLSearchParams({ author, kind: 'książka', limit: '100' });
+  if (title) params.set('title', title);
+  const { bibs } = await fetchJson<{ bibs?: BnRecord[] }>('BN', `${BASE_URL}?${params.toString()}`);
+  return bibs ?? [];
 }
 
 export const bnClient = {
-  findBook: async (title: string, author?: string) => {
-    try {
-      const params = new URLSearchParams({
-        title: title,
-        limit: '1',
-      });
-      if (author) params.append('author', author);
+  // Polskie wydanie ksiazki z katalogu Biblioteki Narodowej albo null, gdy nic nie pasuje.
+  findPolishEdition: async (book: BookQuery): Promise<PolishEdition | null> => {
+    const author = surnameOf(book.author);
+    if (!author) return null;
 
-      const data = await fetchJson<BnResponse>('BN', `${BASE_URL}?${params.toString()}`, {
-        timeoutMs: 4000,
-      });
-      if (!data.bibs || data.bibs.length === 0) return null;
+    const responses = await Promise.all(
+      // Katalog zapisuje tytuly oryginalu bez rodzajnika ("Shining", nie "The Shining").
+      book.titles.map((title) =>
+        searchRecords(author, mainTitle(title).replace(/^(the|a|an) /i, ''))
+      )
+    );
+    const edition = pickPolishEdition(responses.flat(), book);
+    if (edition) return edition;
 
-      const book = data.bibs[0];
-      return {
-        publisher: book.publisher,
-        place: book.place,
-        isbn: book.isbnIssn,
-      };
-    } catch (error) {
-      console.error('Błąd w bnClient:', error);
-      return null;
-    }
+    // Tytul zapisany bez polskich liter znajdzie sie tylko wsrod ksiazek autora.
+    return pickPolishEdition(await searchRecords(author), book);
   },
 };

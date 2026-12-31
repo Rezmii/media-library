@@ -10,6 +10,7 @@ import {
   updateMediaDetailsAction,
   updateStatusAction,
 } from '@/actions/media-actions';
+import { flagsForType } from '@/config/flags';
 import {
   AlignLeft,
   BookOpen,
@@ -31,8 +32,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { flagsForType } from '@/config/flags';
-
+import { hasBookData, resolveBookData } from '@/core/book-data';
 import { type BookFormat, bookFormatOf } from '@/core/book-format';
 import { isSeriesFinished, isSeriesFullyWatched } from '@/core/series';
 import { UnifiedMediaDetails, UnifiedMediaItem } from '@/core/types/media';
@@ -51,13 +51,13 @@ import { Textarea } from '@/components/ui/textarea';
 
 import { BookFormatControl } from './book-format-control';
 import { DeleteMediaButton } from './delete-media-button';
+import { DetailsLoadError } from './details-load-error';
 import { FactList } from './details/fact-list';
 import { MediaFacts } from './details/media-facts';
 import { RelatedTitles } from './details/related-titles';
 import { ScoreBadge } from './details/score-badge';
 import { TrailerLink } from './details/trailer-link';
 import { WhereToWatch } from './details/where-to-watch';
-import { DetailsLoadError } from './details-load-error';
 import { FlagControl } from './flag-control';
 import { MediaBadge } from './media-badge';
 import { StarRating } from './star-rating';
@@ -210,6 +210,10 @@ export function MediaDetailsDialog({
 
         setIsLoadingDetails(true);
         const params = new URLSearchParams({ id: cleanId, type: item.type });
+        if (item.type === 'BOOK' && !hasBookData(item.metadata)) {
+          params.set('title', item.title);
+          params.set('author', item.metadata.author);
+        }
         const data: UnifiedMediaDetails | null = await fetch(`/api/details?${params}`)
           .then((res) => (res.ok ? res.json() : null))
           .catch(() => null);
@@ -227,11 +231,17 @@ export function MediaDetailsDialog({
     return `${minutes}:${Number(seconds) < 10 ? '0' : ''}${seconds}`;
   };
 
+  const bookData = item.type === 'BOOK' ? resolveBookData(item.metadata, details) : null;
+  const pageCount = bookData?.pageCount ?? 0;
+  const isAwaitingBookData =
+    item.type === 'BOOK' && !hasBookData(item.metadata) && !details && !detailsFailed;
+
   const description =
+    bookData?.description ||
     item.metadata?.overview ||
     item.metadata?.description ||
     details?.description ||
-    'Brak opisu dla tego elementu.';
+    (isAwaitingBookData ? 'Pobieranie opisu…' : 'Brak opisu dla tego elementu.');
 
   const heroImage = item.metadata?.backdropUrl || item.coverUrl;
 
@@ -277,8 +287,7 @@ export function MediaDetailsDialog({
   }, [note, savedNote, isSavingNote, noteSaveError, inLibrary]);
 
   const hasSavedUserContent = Boolean(
-    inLibrary &&
-      ((item.rating && item.rating > 0) || (item.note && item.note.trim().length > 0))
+    inLibrary && ((item.rating && item.rating > 0) || (item.note && item.note.trim().length > 0))
   );
 
   // Miejsce sekcji oceny/notatki (nad opisem, gdy juz cos w niej jest, inaczej pod nim)
@@ -358,9 +367,7 @@ export function MediaDetailsDialog({
   ) : item.isAdded ? (
     <div className="rounded-xl border border-zinc-800 bg-zinc-900/30 p-6">
       <h3 className="mb-2 text-lg font-bold text-zinc-200">Masz to już w bibliotece</h3>
-      <p className="mb-4 text-zinc-400">
-        Ocenę, notatkę i status zmienisz z poziomu biblioteki.
-      </p>
+      <p className="mb-4 text-zinc-400">Ocenę, notatkę i status zmienisz z poziomu biblioteki.</p>
     </div>
   ) : (
     <div className="rounded-xl border border-zinc-800 bg-zinc-900/30 p-6">
@@ -508,10 +515,10 @@ export function MediaDetailsDialog({
                   )}
 
                   {/* Liczba stron */}
-                  {item.metadata.pageCount > 0 && (
+                  {pageCount > 0 && (
                     <span className="flex items-center gap-2 text-zinc-400">
                       <BookOpen className="h-4 w-4" />
-                      {item.metadata.pageCount} str.
+                      {pageCount} str.
                     </span>
                   )}
 
@@ -614,7 +621,7 @@ export function MediaDetailsDialog({
               </p>
             </div>
 
-            {details && <MediaFacts type={item.type} details={details} />}
+            <MediaFacts type={item.type} details={details} bookData={bookData} />
 
             {inLibrary && !userSectionOnTop && userSectionContent}
 
@@ -936,7 +943,11 @@ export function MediaDetailsDialog({
                 className="gap-2 bg-white px-8 text-base font-semibold text-black hover:bg-zinc-200"
               >
                 <Plus className="h-5 w-5" />
-                {isSaving ? 'Dodawanie...' : addsSummary ? 'Dodaj streszczenie' : 'Dodaj do biblioteki'}
+                {isSaving
+                  ? 'Dodawanie...'
+                  : addsSummary
+                    ? 'Dodaj streszczenie'
+                    : 'Dodaj do biblioteki'}
               </Button>
             </div>
           )}
