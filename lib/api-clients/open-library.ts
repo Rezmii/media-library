@@ -60,7 +60,10 @@ export const openLibraryClient = {
           metadata: {
             author: doc.author_name?.join(', ') || 'Nieznany autor',
             pageCount: doc.number_of_pages_median,
+            authors: doc.author_name ?? [],
             categories: categories,
+            // Wiecej hasel niz w categories — z nich czytamy gatunki przy dodawaniu
+            subjects: doc.subject?.slice(0, 60) ?? [],
             openLibraryRating: rating,
             ratingsCount: doc.ratings_count,
             language: isPolish ? 'pl' : doc.language?.[0],

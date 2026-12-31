@@ -118,8 +118,21 @@ export const rawgClient = {
   // description_raw (plain text, bez HTML). Dwa zapytania rownolegle.
   getDetails: async (
     gameId: string
-  ): Promise<{ publisher: string | null; description: string | null; screenshots: string[] }> => {
-    if (!API_KEY) return { publisher: null, description: null, screenshots: [] };
+  ): Promise<{
+    publisher: string | null;
+    description: string | null;
+    screenshots: string[];
+    genres: string[];
+    platforms: string[];
+  }> => {
+    const empty = {
+      publisher: null,
+      description: null,
+      screenshots: [],
+      genres: [],
+      platforms: [],
+    };
+    if (!API_KEY) return empty;
 
     try {
       const [gameRes, screenshotsRes] = await Promise.all([
@@ -130,14 +143,20 @@ export const rawgClient = {
       let publisher: string | null = null;
       let description: string | null = null;
       let screenshots: string[] = [];
+      let genres: string[] = [];
+      let platforms: string[] = [];
 
       if (gameRes.ok) {
         const gameData: {
           publishers?: { name: string }[];
           description_raw?: string;
+          genres?: { name: string }[];
+          parent_platforms?: { platform: { name: string } }[];
         } = await gameRes.json();
         publisher = gameData.publishers?.[0]?.name || null;
         description = gameData.description_raw?.trim() || null;
+        genres = gameData.genres?.map((g) => g.name) ?? [];
+        platforms = gameData.parent_platforms?.map((p) => p.platform.name) ?? [];
       }
 
       if (screenshotsRes.ok) {
@@ -145,10 +164,10 @@ export const rawgClient = {
         screenshots = (data.results || []).slice(0, 4).map((s) => s.image);
       }
 
-      return { publisher, description, screenshots };
+      return { publisher, description, screenshots, genres, platforms };
     } catch (error) {
       console.error('Błąd RAWG getDetails:', error);
-      return { publisher: null, description: null, screenshots: [] };
+      return empty;
     }
   },
 };

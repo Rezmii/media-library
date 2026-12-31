@@ -45,6 +45,8 @@ interface TmdbDetailsResponse {
   images?: {
     backdrops: TmdbImage[];
   };
+  // Filmy maja `keywords`, seriale `results`
+  keywords?: { keywords?: { name: string }[]; results?: { name: string }[] };
 }
 
 interface TmdbResult {
@@ -161,7 +163,7 @@ export const tmdbClient = {
 
       // include_image_language=en,null - bez tego TMDB filtruje obrazki po language=pl-PL
       // i zwraca pusto dla wiekszosci tytulow. "null" = backdropy bez tekstu (najlepsze).
-      const url = `${BASE_URL}/${endpoint}/${externalId}?api_key=${API_KEY}&language=pl-PL&append_to_response=credits,images&include_image_language=en,null`;
+      const url = `${BASE_URL}/${endpoint}/${externalId}?api_key=${API_KEY}&language=pl-PL&append_to_response=credits,images,keywords&include_image_language=en,null`;
 
       const res = await fetch(url);
       if (!res.ok) return null;
@@ -169,6 +171,7 @@ export const tmdbClient = {
       const data: TmdbDetailsResponse = await res.json();
 
       const genres = data.genres.map((g) => g.name);
+      const keywords = (data.keywords?.keywords ?? data.keywords?.results ?? []).map((k) => k.name);
 
       const cast = data.credits.cast.slice(0, 10).map((actor) => ({
         id: actor.id,
@@ -207,6 +210,7 @@ export const tmdbClient = {
 
       return {
         genres,
+        keywords,
         cast,
         director,
         directorId,

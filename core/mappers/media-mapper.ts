@@ -30,5 +30,6 @@ export function mapDatabaseItemToUnified(dbItem: DbMediaItem): UnifiedMediaItem 
     isAdded: true,
     isFavorite: dbItem.isFavorite,
     tags: dbItem.tags?.map((tag) => tag.name) || [],
+    tagCategories: dbItem.tags?.map((tag) => tag.category) || [],
   };
 }

@@ -34,6 +34,10 @@ export function TagManager({ itemId, initialTags }: TagManagerProps) {
         toast.error('Błąd dodawania tagu');
         // Cofamy tylko ten tag — inne zmiany z tej sesji zostaja
         setTags((prev) => prev.filter((t) => t !== newTag));
+      } else if (result.tag && result.tag !== newTag) {
+        // Podpiety zostal istniejacy tag o innej wielkosci liter
+        const savedTag = result.tag;
+        setTags((prev) => [...new Set(prev.map((t) => (t === newTag ? savedTag : t)))]);
       }
     }
   };

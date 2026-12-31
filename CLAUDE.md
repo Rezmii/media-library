@@ -78,14 +78,14 @@ Każdy plik eksportuje obiekt `<service>Client` z metodami zwracającymi `Unifie
 ```
 MediaItem { id, type: MediaType, status: Status, title, coverUrl?,
             rating?, note?, isFavorite, metadata: Json?, tags: Tag[] }
-Tag       { id, name (unique), items: MediaItem[] }
+Tag       { id, name (unique), category: TagCategory, items: MediaItem[] }
 ```
 
 - `MediaType`: `GAME | MOVIE | SERIES | BOOK | ALBUM`
 - `Status`: `BACKLOG | IN_PROGRESS | COMPLETED | ABANDONED`
 - **Default status w `mediaRepository.create`**: `COMPLETED` dla `MOVIE`, `IN_PROGRESS` dla pozostałych typów (świadoma asymetria — film po obejrzeniu od razu jest "zakończony", reszta nie).
 - `metadata` (Json) trzyma typowo: `externalId`, `releaseDate`, `originalTitle`, `author`, `artist`, `description`, `pageCount`, `publisher`, `completedSeasons` (tablica numerów sezonów dla SERIES) — pola zależą od typu i nie są typowane przez Prisma. Zmiana kształtu = trzeba zaktualizować mapper i konsumentów ręcznie.
-- Tagi są auto-generowane przy `addToLibraryAction` (gatunki, platformy, reżyser + top 5 aktorów, autor książki) — przy edycji tej logiki sprawdź też endpointy w `app/api/admin/sync-*-tags`, które wstecznie dosypują tagi do istniejących rekordów.
+- **Tagi:** kategoria (`Tag.category`: gatunek, twórca, platforma, rok, inne) jest w bazie i z niej grupuje filtr; nie zgaduj jej z nazwy. Wszystkie zasady nazw są w `core/tags.ts`: jeden polski słownik gatunków dla wszystkich typów („Action” z RAWG i „Akcja” z TMDB to ten sam tag), podział „Sci-Fi & Fantasy”, gatunki książek z haseł Open Library. Nowe źródło albo gatunek → dopisz tam. Tagi dobiera `collectAutoTags` w `actions/media-actions.ts`; tag bez żadnej pozycji jest usuwany razem z ostatnią.
 
 ### Domeny obrazów
 

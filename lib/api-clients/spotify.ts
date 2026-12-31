@@ -137,6 +137,7 @@ export const spotifyClient = {
             releaseDate: album.release_date.split('-')[0],
             metadata: {
               artist: allArtists.join(', '),
+              artists: allArtists,
               totalTracks: album.total_tracks,
               spotifyUrl: album.external_urls.spotify,
               subtype: preciseType,

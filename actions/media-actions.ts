@@ -6,6 +6,16 @@ import { MediaType, Status } from '@prisma/client';
 import Fuse from 'fuse.js';
 
 import { mapDatabaseItemToUnified } from '@/core/mappers/media-mapper';
+import {
+  TagInput,
+  bookGenreTags,
+  creatorTags,
+  genreTags,
+  normalizeAuthor,
+  platformTags,
+  uniqueTags,
+  yearTags,
+} from '@/core/tags';
 import { UnifiedMediaDetails, UnifiedMediaItem } from '@/core/types/media';
 
 import { bnClient } from '@/lib/api-clients/bn';
@@ -165,61 +175,83 @@ export async function searchMediaAction(
   }
 }
 
+// Tagi nadawane przy dodawaniu. Zasady nazw i kategorii: core/tags.ts.
+async function collectAutoTags(item: UnifiedMediaItem): Promise<TagInput[]> {
+  const year = yearTags(item.releaseDate);
+  try {
+    return uniqueTags([...(await collectTypeTags(item)), ...year]);
+  } catch (error) {
+    // Brak odpowiedzi zewnetrznego API nie blokuje dodania pozycji
+    console.error('Nie udało się dobrać tagów przy dodawaniu:', error);
+    return year;
+  }
+}
+
+async function collectTypeTags(item: UnifiedMediaItem): Promise<TagInput[]> {
+  const { metadata } = item;
+
+  if (item.type === 'MOVIE' || item.type === 'SERIES') {
+    const details = await tmdbClient.getDetails(item.externalId, item.type);
+    if (!details) return [];
+    return [
+      ...genreTags(details.genres, details.keywords),
+      ...creatorTags([details.director, ...details.cast.slice(0, 5).map((actor) => actor.name)]),
+    ];
+  }
+
+  if (item.type === 'GAME') {
+    let genres: string[] = metadata.categories ?? [];
+    let platforms: string[] = metadata.platforms ?? [];
+    // DLC z okna gry przychodzi bez gatunkow i platform
+    if (genres.length === 0 || platforms.length === 0) {
+      const details = await rawgClient.getDetails(item.externalId);
+      if (genres.length === 0) genres = details.genres;
+      if (platforms.length === 0) platforms = details.platforms;
+    }
+    const tags = [...genreTags(genres), ...platformTags(platforms)];
+    if (tags.length > 0 || !metadata.parentGameId) return tags;
+
+    const parentKey = `GAME:${metadata.parentGameId}`;
+    const parent = (await mediaRepository.getByLibraryKeys([parentKey])).get(parentKey);
+    return (parent?.tags ?? []).filter((t) => t.category === 'GENRE' || t.category === 'PLATFORM');
+  }
+
+  if (item.type === 'BOOK') {
+    // Tylko pierwszy autor: dalej Open Library dopisuje tlumaczy i warianty pisowni
+    const author: string | undefined = metadata.authors?.[0] ?? metadata.author;
+    return [
+      ...bookGenreTags(metadata.subjects ?? metadata.categories),
+      ...creatorTags([author && normalizeAuthor(author)]),
+    ];
+  }
+
+  // Album: osobny tag dla kazdego wykonawcy. Spotify rzadko podaje gatunki, wtedy
+  // bierzemy je z albumow tego wykonawcy, ktore juz sa w bibliotece.
+  const artists: string[] = metadata.artists ?? (metadata.artist ? [metadata.artist] : []);
+  const details = await spotifyClient.getAlbumDetails(item.externalId);
+  let genres = genreTags(details?.genres);
+  if (genres.length === 0 && artists[0]) {
+    genres = genreTags(await mediaRepository.getArtistGenres(artists[0]));
+  }
+  return [...genres, ...creatorTags(artists)];
+}
+
 export async function addToLibraryAction(item: UnifiedMediaItem) {
   try {
-    const autoTags: string[] = [];
-
-    if (item.metadata.platforms) autoTags.push(...item.metadata.platforms);
-    if (item.metadata.categories) autoTags.push(...item.metadata.categories);
-    if (item.metadata.originalType) autoTags.push(item.metadata.originalType);
-    if (item.releaseDate) autoTags.push(item.releaseDate);
-    if (item.type === 'ALBUM') {
-      try {
-        const spotifyId = item.externalId;
-
-        const details = await spotifyClient.getAlbumDetails(spotifyId);
-
-        if (details) {
-          details.genres.forEach((g) => autoTags.push(g));
-          if (item.metadata.artist) {
-            autoTags.push(item.metadata.artist);
-          }
-        }
-      } catch (err) {
-        console.error('Warning: Nie udało się dociągnąć tagów ze Spotify przy dodawaniu', err);
-      }
-    }
-    if (item.type === 'MOVIE' || item.type === 'SERIES') {
-      try {
-        const details = await tmdbClient.getDetails(item.externalId, item.type);
-
-        if (details) {
-          details.genres.forEach((g) => autoTags.push(g));
-
-          if (details.director) autoTags.push(details.director);
-
-          if (details.cast) {
-            details.cast.slice(0, 5).forEach((actor) => autoTags.push(actor.name));
-          }
-        }
-      } catch (err) {
-        console.error('Warning: TMDB auto-tag failed', err);
-      }
-    }
-    if (item.type === 'BOOK' && item.metadata.author) {
-      autoTags.push(item.metadata.author);
-    }
+    // Hasla z katalogu sluza tylko do odczytania gatunkow, nie zapisujemy ich
+    const metadata = { ...item.metadata };
+    delete metadata.subjects;
 
     const created = await mediaRepository.create({
       title: item.title,
       type: item.type,
       coverUrl: item.coverUrl ?? undefined,
       metadata: {
-        ...item.metadata,
+        ...metadata,
         externalId: item.externalId,
         releaseDate: item.releaseDate,
       },
-      tags: autoTags,
+      tags: await collectAutoTags(item),
     });
 
     revalidatePaths();
@@ -270,11 +302,11 @@ export async function addTagAction(itemId: string, tagName: string) {
     const normalizedTag = tagName.trim();
     if (!normalizedTag) return { success: false };
 
-    await mediaRepository.addTag(itemId, normalizedTag);
+    const tag = await mediaRepository.addTag(itemId, normalizedTag);
 
     revalidatePaths();
 
-    return { success: true };
+    return { success: true, tag };
   } catch (error) {
     console.error('Błąd dodawania tagu:', error);
     return { success: false };

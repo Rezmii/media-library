@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
+import type { TagCategory } from '@prisma/client';
 import { ArrowDownUp, Check, ChevronDown, Filter, Heart, X } from 'lucide-react';
 
 import { MEDIA_FLAGS } from '@/config/flags';
 
+import { TAG_CATEGORY_LABELS } from '@/core/tags';
 import { UnifiedMediaItem } from '@/core/types/media';
 
 import { cn } from '@/lib/utils';
@@ -58,136 +60,15 @@ export const SORT_LABELS: Record<SortKey, string> = {
   random: 'Losowo',
 };
 
-// ... (funkcja getTagCategory pozostaje bez zmian)
-function getTagCategory(tag: string): string {
-  const trimmed = tag.trim();
-  const lowerTag = trimmed.toLowerCase();
-
-  // 1. Rok wydania i dekady
-  if (/^(19|20)\d{2}$/.test(trimmed)) return 'Rok wydania';
-  if (/lata \d{2}/.test(lowerTag) || /\d{4}s/.test(lowerTag)) return 'Okresy';
-
-  // 2. Platformy
-  const platforms = [
-    'PC',
-    'PlayStation',
-    'PS4',
-    'PS5',
-    'Xbox',
-    'Nintendo',
-    'Switch',
-    'macOS',
-    'Linux',
-    'iOS',
-    'Android',
-  ];
-  if (platforms.some((p) => new RegExp(`\\b${p}\\b`, 'i').test(trimmed))) return 'Platformy';
-
-  // 3. Typy mediów
-  const mediaTypes = [
-    'książka',
-    'film',
-    'serial',
-    'gra',
-    'muzyka',
-    'album',
-    'ep',
-    'single',
-    'podcast',
-    'audiobook',
-  ];
-  if (mediaTypes.includes(lowerTag)) return 'Typ medium';
-
-  // 4. Firmy / Wytwórnie / Studia
-  const companies = [
-    'press',
-    'publishing',
-    'records',
-    'studio',
-    'entertainment',
-    'productions',
-    'games',
-    'music',
-    'books',
-    'wydawnictwo',
-  ];
-  if (companies.some((c) => new RegExp(`\\b${c}\\b`, 'i').test(trimmed))) return 'Wydawcy i Studia';
-
-  // 5. Zgadywanie gatunków i tematyki
-  const genres = [
-    'rock',
-    'jazz',
-    'pop',
-    'metal',
-    'rap',
-    'hip hop',
-    'indie',
-    'synth',
-    'ambient',
-    'blues',
-    'classical',
-    'punk',
-    'akcja',
-    'action',
-    'komedia',
-    'comedy',
-    'dramat',
-    'drama',
-    'thriller',
-    'horror',
-    'sci-fi',
-    'science fiction',
-    'fantasy',
-    'romans',
-    'romance',
-    'dokument',
-    'documentary',
-    'rpg',
-    'fps',
-    'mmo',
-    'strategia',
-    'strategy',
-    'symulacja',
-    'simulation',
-    'sport',
-    'familijny',
-    'anime',
-    'manga',
-    'psychology',
-    'biography',
-    'history',
-    'science',
-    'management',
-    'finance',
-    'educational',
-    'western',
-    'wojenny',
-    'kryminal',
-    'crime',
-  ];
-  if (genres.some((g) => new RegExp(`\\b${g}\\b`, 'i').test(trimmed))) return 'Gatunki i Tematyka';
-
-  // 6. Twórcy (Autorzy, Aktorzy, Reżyserzy)
-  if (/[\u4E00-\u9FFF\u3040-\u309F\u30A0-\u30FF\uAC00-\uD7AF]/.test(trimmed)) return 'Twórcy';
-
-  const words = trimmed.split(/\s+/);
-  if (words.length >= 2 && words.length <= 4) {
-    const isName = words.every((word) => {
-      if (
-        ['de', 'van', 'von', 'der', 'la', 'di', 'del', 'le', 'mc', 'mac'].includes(
-          word.toLowerCase()
-        )
-      )
-        return true;
-      if (/^\p{Lu}\.?$/u.test(word)) return true;
-      return /^\p{Lu}[\p{L}\-']+$/u.test(word);
-    });
-    if (isName) return 'Twórcy';
-  }
-
-  // 7. Reszta
-  return 'Inne tagi';
-}
+// Kolejnosc kategorii tagow zalezy od tego, co jest w widoku
+const TAG_CATEGORY_ORDER: Record<UnifiedMediaItem['type'] | 'ALL', TagCategory[]> = {
+  GAME: ['GENRE', 'YEAR', 'OTHER', 'PLATFORM', 'CREATOR'],
+  MOVIE: ['GENRE', 'YEAR', 'CREATOR', 'OTHER', 'PLATFORM'],
+  SERIES: ['GENRE', 'YEAR', 'CREATOR', 'OTHER', 'PLATFORM'],
+  BOOK: ['GENRE', 'CREATOR', 'YEAR', 'OTHER', 'PLATFORM'],
+  ALBUM: ['CREATOR', 'GENRE', 'YEAR', 'OTHER', 'PLATFORM'],
+  ALL: ['PLATFORM', 'GENRE', 'CREATOR', 'YEAR', 'OTHER'],
+};
 
 interface MediaFilterBarProps {
   items: UnifiedMediaItem[];
@@ -244,105 +125,29 @@ export function MediaFilterBar({
     return MEDIA_FLAGS.filter((f) => f.types.some((t) => types.has(t as UnifiedMediaItem['type'])));
   }, [items]);
 
-  // Grupowanie tagów
+  // Grupowanie tagów po kategorii zapisanej w bazie
   const groupedTags = useMemo(() => {
-    const counts: Record<string, number> = {};
+    const counts = new Map<string, { tag: string; count: number; category: TagCategory }>();
     items.forEach((item) => {
-      item.tags.forEach((tag) => {
-        counts[tag] = (counts[tag] || 0) + 1;
+      item.tags.forEach((tag, index) => {
+        const entry = counts.get(tag);
+        if (entry) entry.count += 1;
+        else counts.set(tag, { tag, count: 1, category: item.tagCategories?.[index] ?? 'OTHER' });
       });
     });
 
-    const groups: Record<string, { tag: string; count: number }[]> = {};
-
-    Object.entries(counts).forEach(([tag, count]) => {
-      const category = getTagCategory(tag);
-      if (!groups[category]) groups[category] = [];
-      groups[category].push({ tag, count });
+    const groups: Partial<Record<TagCategory, { tag: string; count: number }[]>> = {};
+    counts.forEach(({ tag, count, category }) => {
+      (groups[category] ??= []).push({ tag, count });
     });
-
-    Object.keys(groups).forEach((key) => {
-      groups[key].sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
-    });
+    Object.values(groups).forEach((group) =>
+      group.sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
+    );
 
     return groups;
   }, [items]);
 
-  const sortedCategories = useMemo(() => {
-    const categoryOrderMap: Record<string, string[]> = {
-      GAME: [
-        'Gatunki i Tematyka',
-        'Wydawcy i Studia',
-        'Typ medium',
-        'Okresy',
-        'Rok wydania',
-        'Inne tagi',
-        'Platformy',
-        'Twórcy',
-      ],
-      MOVIE: [
-        'Gatunki i Tematyka',
-        'Rok wydania',
-        'Twórcy',
-        'Wydawcy i Studia',
-        'Typ medium',
-        'Okresy',
-        'Inne tagi',
-      ],
-      SERIES: [
-        'Gatunki i Tematyka',
-        'Rok wydania',
-        'Twórcy',
-        'Wydawcy i Studia',
-        'Typ medium',
-        'Okresy',
-        'Inne tagi',
-      ],
-      BOOK: [
-        'Gatunki i Tematyka',
-        'Twórcy',
-        'Rok wydania',
-        'Typ medium',
-        'Okresy',
-        'Inne tagi',
-        'Wydawcy i Studia',
-      ],
-      ALBUM: [
-        'Twórcy',
-        'Gatunki i Tematyka',
-        'Rok wydania',
-        'Typ medium',
-        'Okresy',
-        'Inne tagi',
-        'Wydawcy i Studia',
-      ],
-      ALL: [
-        'Typ medium',
-        'Platformy',
-        'Gatunki i Tematyka',
-        'Twórcy',
-        'Wydawcy i Studia',
-        'Rok wydania',
-        'Okresy',
-        'Inne tagi',
-      ],
-    };
-
-    const preferredOrder = categoryOrderMap[dominantType] || categoryOrderMap['ALL'];
-
-    return Object.keys(groupedTags).sort((a, b) => {
-      const indexA = preferredOrder.indexOf(a);
-      const indexB = preferredOrder.indexOf(b);
-
-      if (indexA !== -1 && indexB !== -1) return indexA - indexB;
-
-      if (indexA !== -1) return -1;
-
-      if (indexB !== -1) return 1;
-
-      return a.localeCompare(b);
-    });
-  }, [groupedTags, dominantType]);
+  const sortedCategories = TAG_CATEGORY_ORDER[dominantType].filter((c) => groupedTags[c]);
 
   const toggleTag = (tag: string) => {
     if (selectedTags.includes(tag)) {
@@ -426,7 +231,7 @@ export function MediaFilterBar({
                               }
                             }}
                           >
-                            <span>{category}</span>
+                            <span>{TAG_CATEGORY_LABELS[category]}</span>
                             {/* Pokazujemy strzałkę tylko gdy nie ma aktywnego wyszukiwania */}
                             {search.length === 0 && (
                               <ChevronDown
