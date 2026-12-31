@@ -1,6 +1,9 @@
 import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
+  // Bez tego `next dev` sam tworzy w repo plik AGENTS.md ze wskazowkami dla AI.
+  agentRules: false,
+  experimental: { agentUpgrade: false },
   images: {
     remotePatterns: [
       { protocol: 'https', hostname: 'i.scdn.co' }, // Spotify
