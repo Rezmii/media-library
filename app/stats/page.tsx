@@ -4,10 +4,11 @@ import { buildDiary } from '@/core/diary';
 import { STATUS_LABELS, TYPE_LABELS, computeLibraryStats, computeYearsStats } from '@/core/stats';
 
 import { mediaRepository } from '@/lib/db/media-repository';
-import { cn } from '@/lib/utils';
 
 import { DashboardHeader } from '@/components/domain/dashboard-header';
+import { BarRow } from '@/components/domain/stats/bar-row';
 import { DiarySection } from '@/components/domain/stats/diary-section';
+import { RatingDistribution } from '@/components/domain/stats/rating-distribution';
 import { StatCard } from '@/components/domain/stats/stat-card';
 import { YearInReview } from '@/components/domain/stats/year-in-review';
 
@@ -31,33 +32,6 @@ const STATUS_BAR: Record<string, string> = {
   BACKLOG: 'bg-zinc-500',
 };
 
-function BarRow({
-  label,
-  count,
-  max,
-  colorClass,
-}: {
-  label: string;
-  count: number;
-  max: number;
-  colorClass: string;
-}) {
-  const pct = max > 0 ? Math.max(2, Math.round((count / max) * 100)) : 0;
-  return (
-    <div className="flex items-center gap-3">
-      <div className="w-24 shrink-0 truncate text-sm text-zinc-400" title={label}>
-        {label}
-      </div>
-      <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-zinc-800/80">
-        <div className={cn('h-full rounded-full', colorClass)} style={{ width: `${pct}%` }} />
-      </div>
-      <div className="w-10 shrink-0 text-right text-sm font-medium text-zinc-300 tabular-nums">
-        {count}
-      </div>
-    </div>
-  );
-}
-
 function SectionTitle({ icon, children }: { icon: React.ReactNode; children: React.ReactNode }) {
   return (
     <h3 className="mb-4 flex items-center gap-2 text-lg font-bold text-zinc-200">
@@ -76,7 +50,6 @@ export default async function StatsPage() {
   const maxType = Math.max(1, ...stats.perType.map((t) => t.count));
   const maxStatus = Math.max(1, ...stats.perStatus.map((s) => s.count));
   const maxTag = Math.max(1, ...stats.topTags.map((t) => t.count));
-  const maxRating = Math.max(1, ...stats.ratingHistogram.map((r) => r.count));
 
   const diaryYears = buildDiary(items, now);
 
@@ -154,17 +127,7 @@ export default async function StatsPage() {
                 </span>
                 <span className="text-sm text-zinc-500">średnia z {stats.ratedCount} ocen</span>
               </div>
-              <div className="space-y-3">
-                {[...stats.ratingHistogram].reverse().map((r) => (
-                  <BarRow
-                    key={r.stars}
-                    label={`${r.stars} ★`}
-                    count={r.count}
-                    max={maxRating}
-                    colorClass="bg-yellow-500"
-                  />
-                ))}
-              </div>
+              <RatingDistribution groups={stats.ratingGroups} />
             </>
           ) : (
             <p className="text-sm text-zinc-500 italic">Brak ocen.</p>

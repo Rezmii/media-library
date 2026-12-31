@@ -13,6 +13,12 @@ export interface MiniItem {
   type: string;
 }
 
+export interface RatingGroup {
+  stars: number;
+  count: number;
+  types: { type: string; items: MiniItem[] }[]; // tylko niepuste, w stalej kolejnosci
+}
+
 export interface LibraryStats {
   total: number;
   perType: { type: string; count: number }[];
@@ -22,7 +28,7 @@ export interface LibraryStats {
 
   ratedCount: number;
   avgRating: number | null;
-  ratingHistogram: { stars: number; count: number }[]; // 1..5
+  ratingGroups: RatingGroup[]; // od 5 do 1
 
   topTags: { tag: string; count: number }[];
 
@@ -81,9 +87,8 @@ export function computeLibraryStats(items: DbItem[]): LibraryStats {
   const perTypeMap: Record<string, number> = {};
   const perStatusMap: Record<string, number> = {};
   const tagCounts: Record<string, number> = {};
-  const ratingCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const rated: DbItem[] = [];
 
-  let ratedCount = 0;
   let ratingSum = 0;
   let completedTotal = 0;
   let totalGameHours = 0;
@@ -98,8 +103,7 @@ export function computeLibraryStats(items: DbItem[]): LibraryStats {
     });
 
     if (typeof item.rating === 'number' && item.rating >= 1 && item.rating <= 5) {
-      ratingCounts[item.rating] += 1;
-      ratedCount += 1;
+      rated.push(item);
       ratingSum += item.rating;
     }
 
@@ -123,16 +127,23 @@ export function computeLibraryStats(items: DbItem[]): LibraryStats {
     .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
     .slice(0, 12);
 
-  const ratingHistogram = [1, 2, 3, 4, 5].map((stars) => ({ stars, count: ratingCounts[stars] }));
+  const ratingGroups = [5, 4, 3, 2, 1].map((stars) => {
+    const matching = rated.filter((item) => item.rating === stars);
+    const types = TYPE_ORDER.map((type) => ({
+      type,
+      items: matching.filter((item) => item.type === type).map(toMiniItem),
+    })).filter(({ items }) => items.length > 0);
+    return { stars, count: matching.length, types };
+  });
 
   return {
     total: items.length,
     perType,
     perStatus,
     completedTotal,
-    ratedCount,
-    avgRating: ratedCount > 0 ? ratingSum / ratedCount : null,
-    ratingHistogram,
+    ratedCount: rated.length,
+    avgRating: rated.length > 0 ? ratingSum / rated.length : null,
+    ratingGroups,
     topTags,
     totalGameHours,
     totalBookPages,
