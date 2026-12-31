@@ -2,7 +2,7 @@
 
 import { usePathname } from 'next/navigation';
 
-import { navItems } from '@/config/nav';
+import { navSections } from '@/config/nav';
 import { Ghost } from 'lucide-react';
 
 import { cn } from '@/lib/utils';
@@ -13,7 +13,8 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { HoverPrefetchLink } from './hover-prefetch-link';
 import { SearchButton } from './search-button';
 
-export function SidebarContent() {
+// onNavigate: menu na telefonie zamyka się po wybraniu zakładki
+export function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
   const pathname = usePathname();
 
   return (
@@ -21,6 +22,7 @@ export function SidebarContent() {
       <div className="flex h-16 items-center px-6">
         <HoverPrefetchLink
           href="/"
+          onClick={onNavigate}
           className="flex items-center gap-3 text-2xl font-bold tracking-tight text-white"
         >
           <Ghost className="text-primary h-8 w-8" />
@@ -34,34 +36,35 @@ export function SidebarContent() {
       </div>
 
       <ScrollArea className="flex-1 px-3 py-3">
-        <nav className="flex flex-col gap-8">
-          {navItems.map((group, index) => (
-            <div key={index} className="flex flex-col gap-3">
-              <h4 className="text-muted-foreground text-md px-2 font-semibold tracking-wider uppercase">
-                {group.title}
-              </h4>
-              {group.items.map((item) => {
-                const Icon = item.icon;
-                const isActive = pathname === item.href;
+        <nav aria-label="Zakładki" className="divide-y divide-zinc-800">
+          {navSections.map((items) => (
+            <ul key={items[0].href} className="flex flex-col gap-1 py-4 first:pt-0 last:pb-0">
+              {items.map(({ title, href, icon: Icon }) => {
+                const isActive = pathname === href;
 
                 return (
-                  <Button
-                    key={item.href}
-                    variant={isActive ? 'secondary' : 'ghost'}
-                    asChild
-                    className={cn(
-                      'h-12 justify-start gap-4 px-4 text-lg font-medium transition-all',
-                      isActive && 'bg-zinc-800 font-medium text-white shadow-sm'
-                    )}
-                  >
-                    <HoverPrefetchLink href={item.href}>
-                      <Icon className="!h-6 !w-6 shrink-0 stroke-[1.5]" />
-                      {item.title}
-                    </HoverPrefetchLink>
-                  </Button>
+                  <li key={href}>
+                    <Button
+                      variant={isActive ? 'secondary' : 'ghost'}
+                      asChild
+                      className={cn(
+                        'h-12 w-full justify-start gap-4 px-4 text-lg font-medium transition-all',
+                        isActive && 'bg-zinc-800 font-medium text-white shadow-sm'
+                      )}
+                    >
+                      <HoverPrefetchLink
+                        href={href}
+                        onClick={onNavigate}
+                        aria-current={isActive ? 'page' : undefined}
+                      >
+                        <Icon className="!h-6 !w-6 shrink-0 stroke-[1.5]" aria-hidden="true" />
+                        {title}
+                      </HoverPrefetchLink>
+                    </Button>
+                  </li>
                 );
               })}
-            </div>
+            </ul>
           ))}
         </nav>
       </ScrollArea>

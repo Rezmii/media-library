@@ -1,4 +1,4 @@
-import { navItems } from '@/config/nav';
+import { favoritesNavItem, mediaNavItems } from '@/config/nav';
 import { ArrowRight, LayoutGrid } from 'lucide-react';
 
 import { mapDatabaseItemToUnified } from '@/core/mappers/media-mapper';
@@ -22,9 +22,7 @@ export default async function Dashboard() {
   // Kolejnosc jak w bibliotece (po aktywnosci), wiec swiezo ruszone sa pierwsze.
   const inProgressItems = items.filter((i) => i.status === 'IN_PROGRESS');
 
-  const categories = navItems
-    .flatMap((group) => group.items)
-    .filter((item) => !['/', '/stats', '/wishlist'].includes(item.href));
+  const categories = [...mediaNavItems, favoritesNavItem];
 
   return (
     <div className="space-y-12">

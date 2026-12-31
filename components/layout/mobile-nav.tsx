@@ -33,7 +33,7 @@ export function MobileNav() {
         <SheetDescription className="sr-only">Główna nawigacja aplikacji</SheetDescription>
 
         {/* Renderujemy samą treść bez blokady 'hidden' */}
-        <SidebarContent />
+        <SidebarContent onNavigate={() => setOpen(false)} />
       </SheetContent>
     </Sheet>
   );

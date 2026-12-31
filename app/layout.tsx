@@ -8,6 +8,7 @@ import { QuickReviewProvider } from '@/components/domain/quick-review/quick-revi
 import { MobileNav } from '@/components/layout/mobile-nav';
 import { SearchButton } from '@/components/layout/search-button';
 import { Sidebar } from '@/components/layout/sidebar';
+import { TabSwitcher } from '@/components/layout/tab-switcher';
 import { ThemeProvider } from '@/components/theme-provider';
 import { Toaster } from '@/components/ui/sonner';
 
@@ -56,6 +57,7 @@ export default function RootLayout({
                   </main>
                 </div>
               </div>
+              <TabSwitcher />
             </LibrarySearchProvider>
           </QuickReviewProvider>
           <Toaster />

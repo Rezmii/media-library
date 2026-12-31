@@ -81,13 +81,13 @@ Wydawca, strony, tłumacz i opis dochodzą przy dodawaniu i w oknie, nie przy wy
 
 ### Routing (App Router)
 
-`app/{games,movies,series,books,music}/page.tsx` to RSC zwracające `<LibraryView />` po pobraniu z `mediaRepository.getAll(TYPE)`. `app/page.tsx` (dashboard) i `app/favorites/page.tsx` filtrują ręcznie. Każda nowa kategoria mediów wymaga: nowej wartości w enum `MediaType`, klienta API, gałęzi w `searchMediaAction`, własnego folderu w `app/`, wpisu w `config/nav.ts` i ścieżki w `revalidatePaths()`.
+`app/{games,movies,series,books,music}/page.tsx` to RSC zwracające `<LibraryView />` po pobraniu z `mediaRepository.getAll(TYPE)`. `app/page.tsx` (dashboard) i `app/favorites/page.tsx` filtrują ręcznie. Każda nowa kategoria mediów wymaga: nowej wartości w enum `MediaType`, klienta API, gałęzi w `searchMediaAction`, własnego folderu w `app/`, wpisu w `mediaNavItems` (`config/nav.ts`) i ścieżki w `revalidatePaths()`.
 
 ### Klient (`components/domain/`)
 
 `<LibraryView>` to "use client" hub renderowany przez wszystkie strony list — trzyma stan filtrów (tagi, ulubione, lokalna fraza Fuse.js); karty rysuje `<LibraryGrid>`. `<MediaDetailsDialog>` lazy-pobiera szczegóły z `GET /api/details` (`lib/media-details.ts`); nowe sekcje okna to osobne pliki w `components/domain/details/`. Dane dodatkowe (seria, sklepy, DLC) przy błędzie ustawiają `incomplete`, a okno pokazuje „Spróbuj ponownie”. `components/ui/` to shadcn (alias `@/components/ui`).
 
-**Ctrl+K** (`components/domain/library-search/`, w `app/layout.tsx`): spis biblioteki z `GET /api/library`, dopasowanie w `core/library-search.ts`, pełny rekord z `GET /api/media/[id]`. Okna szczegółów otwiera przez `defaultOpen`, bez karty.
+**Ctrl+K** (`components/domain/library-search/`, w `app/layout.tsx`): spis biblioteki z `GET /api/library`, dopasowanie w `core/library-search.ts`, pełny rekord z `GET /api/media/[id]`. Okna szczegółów otwiera przez `defaultOpen`, bez karty. **Ctrl+L** (`components/layout/tab-switcher.tsx`): przełącznik zakładek z `navSections` (`config/nav.ts`, to samo źródło co menu boczne); cyfry 1–9 i siatka 3 × 3 zakładają 9 zakładek, przy dziesiątej trzeba to zmienić.
 
 **Panel po ukończeniu** (`components/domain/quick-review/`, też w layoucie, bo karta po ukończeniu zmienia miejsce): pokazuje się, gdy zmiana statusu ma `review` (karta w bibliotece i „Do sprawdzenia”, nie okno pozycji z biblioteki), oraz po dodaniu pozycji od razu ukończonej (film). Nad oknem dialogowym działa tylko tam, gdzie jest `<QuickReviewSlot />`. `updateMediaDetailsAction` zapisuje tylko podane pola — panel nie może nadpisać tego, co zmieniono w oknie.
 

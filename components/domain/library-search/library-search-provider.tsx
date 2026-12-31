@@ -4,6 +4,8 @@ import { createContext, useContext, useEffect, useState } from 'react';
 
 import dynamic from 'next/dynamic';
 
+import { isCtrlShortcut } from '@/lib/shortcut';
+
 // Okno wyszukiwarki (razem z oknem szczegółów) pobiera się dopiero przy pierwszym użyciu.
 const LibrarySearchDialog = dynamic(
   () => import('./library-search-dialog').then((module) => module.LibrarySearchDialog),
@@ -25,8 +27,7 @@ export function LibrarySearchProvider({ children }: { children: React.ReactNode 
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      const isShortcut = (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey;
-      if (!isShortcut || event.key.toLowerCase() !== 'k') return;
+      if (!isCtrlShortcut(event, 'k')) return;
       event.preventDefault(); // w Chrome Ctrl+K przenosi do paska adresu
       if (!event.repeat) setOpen((prev) => !prev);
     };
