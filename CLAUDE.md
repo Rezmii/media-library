@@ -85,7 +85,7 @@ Tag       { id, name (unique), category: TagCategory, items: MediaItem[] }
 - `Status`: `BACKLOG | IN_PROGRESS | COMPLETED | ABANDONED`
 - **Default status w `mediaRepository.create`**: `COMPLETED` dla `MOVIE`, `IN_PROGRESS` dla pozostałych typów (świadoma asymetria — film po obejrzeniu od razu jest "zakończony", reszta nie).
 - `metadata` (Json) trzyma typowo: `externalId`, `releaseDate`, `originalTitle`, `author`, `artist`, `description`, `pageCount`, `publisher`, `completedSeasons` (tablica numerów sezonów dla SERIES) — pola zależą od typu i nie są typowane przez Prisma. Zmiana kształtu = trzeba zaktualizować mapper i konsumentów ręcznie.
-- **Tagi:** kategoria (`Tag.category`: gatunek, twórca, platforma, rok, inne) jest w bazie i z niej grupuje filtr; nie zgaduj jej z nazwy. Wszystkie zasady nazw są w `core/tags.ts`: jeden polski słownik gatunków dla wszystkich typów („Action” z RAWG i „Akcja” z TMDB to ten sam tag), podział „Sci-Fi & Fantasy”, gatunki książek z haseł Open Library. Nowe źródło albo gatunek → dopisz tam. Tagi dobiera `collectAutoTags` w `actions/media-actions.ts`; tag bez żadnej pozycji jest usuwany razem z ostatnią.
+- **Tagi:** kategoria (`Tag.category`: gatunek, twórca, platforma, rok, inne) jest w bazie i z niej grupuje filtr; nie zgaduj jej z nazwy. Wszystkie zasady nazw są w `core/tags.ts`: jeden polski słownik gatunków dla wszystkich typów („Action” z RAWG i „Akcja” z TMDB to ten sam tag), podział „Sci-Fi & Fantasy”, gatunki książek z haseł Open Library. Nowe źródło albo gatunek → dopisz tam. Tagi dobiera `collectAutoTags` w `actions/media-actions.ts`; tag bez żadnej pozycji jest usuwany razem z ostatnią. Prośba o wyczyszczenie tagów → `docs/porzadki-w-tagach.md` (gotowy skrypt `scripts/tags.mjs`).
 
 ### Domeny obrazów
 
