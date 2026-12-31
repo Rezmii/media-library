@@ -53,10 +53,19 @@ export function WishlistSection({
   return (
     <section aria-labelledby={headingId}>
       <div className="mb-2 flex min-h-8 items-center justify-between gap-4">
-        <h2 id={headingId} className="flex items-center gap-2 text-lg font-bold text-zinc-200">
-          <Icon className="h-5 w-5 text-emerald-500" aria-hidden="true" />
-          {label}
-        </h2>
+        <div className="flex items-center gap-4">
+          <h2 id={headingId} className="flex items-center gap-2 text-lg font-bold text-zinc-200">
+            <Icon className="h-5 w-5 text-emerald-500" aria-hidden="true" />
+            {label}
+          </h2>
+          {/* Szuka tylko w tym medium, w odróżnieniu od „Dodaj element” na górze */}
+          <SearchDialog type={type} shelf="wishlist">
+            <Button variant="outline" size="sm" className="h-9 gap-1.5 text-zinc-300 md:h-8">
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              {addLabel}
+            </Button>
+          </SearchDialog>
+        </div>
         {isPreview && cards.length > PREVIEW_COUNT && (
           <Button variant="ghost" size="sm" className="text-zinc-300" onClick={onExpand}>
             Pokaż wszystkie ({cards.length})
@@ -65,15 +74,9 @@ export function WishlistSection({
       </div>
 
       {items.length === 0 ? (
-        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-dashed border-zinc-800 p-4">
-          <p className="text-sm text-zinc-400">Lista jest pusta.</p>
-          <SearchDialog type={type} shelf="wishlist">
-            <Button variant="outline" size="sm" className="gap-1.5 text-zinc-300">
-              <Plus className="h-4 w-4" aria-hidden="true" />
-              {addLabel}
-            </Button>
-          </SearchDialog>
-        </div>
+        <p className="rounded-xl border border-dashed border-zinc-800 p-4 text-sm text-zinc-400">
+          Lista jest pusta.
+        </p>
       ) : (
         <SortableItems items={items} onReorder={onReorder}>
           <ol
