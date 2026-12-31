@@ -5,7 +5,7 @@ import { Star } from 'lucide-react';
 import { coverUrl as sizedCoverUrl } from '@/lib/cover-url';
 import { cn } from '@/lib/utils';
 
-// Najszersza miniatura ma ok. 150 px, a ekran moze miec podwojna gestosc.
+// Najszersza miniatura ma ok. 165 px, a ekran moze miec podwojna gestosc (TMDB: w342).
 const COVER_WIDTH = 310;
 
 interface CoverThumbProps {

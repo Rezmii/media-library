@@ -51,6 +51,7 @@ const GENRE_NAMES: Record<string, string[] | null> = {
   pop: ['Pop'],
   metal: ['Metal'],
   soul: ['Soul'],
+  electronic: ['Elektronika'],
   'r&b': ['R&B'],
   christmas: null,
 };

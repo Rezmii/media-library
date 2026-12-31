@@ -6,7 +6,7 @@ import Image from 'next/image';
 
 import { toggleFavoriteAction } from '@/actions/media-actions';
 import { flagsForType } from '@/config/flags';
-import { Check, Clock, Heart, Loader2, Plus, ScrollText, Star } from 'lucide-react';
+import { Check, Clock, Heart, Plus, ScrollText, Star } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { bookFormatOf } from '@/core/book-format';

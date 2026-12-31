@@ -41,13 +41,7 @@ import { coverLoader, coverUrl } from '@/lib/cover-url';
 import { cn } from '@/lib/utils';
 
 import { Button } from '@/components/ui/button';
-import {
-  Dialog,
-  DialogContent,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from '@/components/ui/dialog';
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 
 import { BookFormatControl } from './book-format-control';
