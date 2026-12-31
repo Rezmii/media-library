@@ -14,14 +14,11 @@ export interface MiniItem {
 }
 
 export interface LibraryStats {
-  year: number;
-
   total: number;
   perType: { type: string; count: number }[];
   perStatus: { status: string; count: number }[];
 
   completedTotal: number;
-  completedThisYear: number;
 
   ratedCount: number;
   avgRating: number | null;
@@ -31,11 +28,15 @@ export interface LibraryStats {
 
   totalGameHours: number;
   totalBookPages: number;
-  gameHoursThisYear: number;
-  bookPagesThisYear: number;
+}
 
-  topRatedThisYear: MiniItem[];
-  favoritesThisYear: MiniItem[];
+export interface YearStats {
+  year: number;
+  completed: number;
+  gameHours: number;
+  bookPages: number;
+  topRated: MiniItem[]; // ukonczone z ocena 4-5, od najwyzszej
+  favorites: MiniItem[]; // od najnowszych
 }
 
 const TYPE_ORDER = ['GAME', 'MOVIE', 'SERIES', 'BOOK', 'ALBUM'];
@@ -68,7 +69,15 @@ function num(value: unknown): number {
   return Number.isFinite(n) ? n : 0;
 }
 
-export function computeLibraryStats(items: DbItem[], currentYear: number): LibraryStats {
+function gameHours(item: DbItem): number {
+  return item.type === 'GAME' ? num(meta(item).playtime) : 0;
+}
+
+function bookPages(item: DbItem): number {
+  return item.type === 'BOOK' ? num(meta(item).pageCount) : 0;
+}
+
+export function computeLibraryStats(items: DbItem[]): LibraryStats {
   const perTypeMap: Record<string, number> = {};
   const perStatusMap: Record<string, number> = {};
   const tagCounts: Record<string, number> = {};
@@ -77,13 +86,8 @@ export function computeLibraryStats(items: DbItem[], currentYear: number): Libra
   let ratedCount = 0;
   let ratingSum = 0;
   let completedTotal = 0;
-  let completedThisYear = 0;
   let totalGameHours = 0;
   let totalBookPages = 0;
-  let gameHoursThisYear = 0;
-  let bookPagesThisYear = 0;
-
-  const completedThisYearItems: DbItem[] = [];
 
   for (const item of items) {
     perTypeMap[item.type] = (perTypeMap[item.type] || 0) + 1;
@@ -99,24 +103,9 @@ export function computeLibraryStats(items: DbItem[], currentYear: number): Libra
       ratingSum += item.rating;
     }
 
-    const m = meta(item);
-    const playtime = item.type === 'GAME' ? num(m.playtime) : 0;
-    const pages = item.type === 'BOOK' ? num(m.pageCount) : 0;
-    totalGameHours += playtime;
-    totalBookPages += pages;
-
-    const isCompleted = item.status === 'COMPLETED';
-    const completedOn = completionDate(item);
-    const completedInYear =
-      !!completedOn && yearMonthInAppZone(completedOn).year === currentYear;
-
-    if (isCompleted) completedTotal += 1;
-    if (completedInYear) {
-      completedThisYear += 1;
-      gameHoursThisYear += playtime;
-      bookPagesThisYear += pages;
-      completedThisYearItems.push(item);
-    }
+    totalGameHours += gameHours(item);
+    totalBookPages += bookPages(item);
+    if (item.status === 'COMPLETED') completedTotal += 1;
   }
 
   const perType = TYPE_ORDER.filter((t) => perTypeMap[t]).map((type) => ({
@@ -136,46 +125,63 @@ export function computeLibraryStats(items: DbItem[], currentYear: number): Libra
 
   const ratingHistogram = [1, 2, 3, 4, 5].map((stars) => ({ stars, count: ratingCounts[stars] }));
 
-  const topRatedThisYear: MiniItem[] = completedThisYearItems
-    .filter((i) => typeof i.rating === 'number' && i.rating >= 4)
-    .sort((a, b) => {
-      const r = (b.rating ?? 0) - (a.rating ?? 0);
-      if (r !== 0) return r;
-      return (completionDate(b)?.getTime() ?? 0) - (completionDate(a)?.getTime() ?? 0);
-    })
-    .slice(0, 10)
-    .map(toMiniItem);
-
-  // Ukonczone w tym roku oraz wciaz trwajace, najnowsze pierwsze
-  const favoritesThisYear: MiniItem[] = items
-    .map((item) => ({ item, date: favoriteDate(item) }))
-    .filter(
-      ({ item, date }) =>
-        date &&
-        (item.status === 'IN_PROGRESS' || yearMonthInAppZone(date).year === currentYear)
-    )
-    .sort((a, b) => b.date!.getTime() - a.date!.getTime())
-    .slice(0, 10)
-    .map(({ item }) => toMiniItem(item));
-
   return {
-    year: currentYear,
     total: items.length,
     perType,
     perStatus,
     completedTotal,
-    completedThisYear,
     ratedCount,
     avgRating: ratedCount > 0 ? ratingSum / ratedCount : null,
     ratingHistogram,
     topTags,
     totalGameHours,
     totalBookPages,
-    gameHoursThisYear,
-    bookPagesThisYear,
-    topRatedThisYear,
-    favoritesThisYear,
   };
+}
+
+function computeYearStats(items: DbItem[], year: number): YearStats {
+  const completed = items
+    .flatMap((item) => {
+      const completedOn = completionDate(item);
+      return completedOn && yearMonthInAppZone(completedOn).year === year
+        ? [{ item, completedOn }]
+        : [];
+    })
+    .sort((a, b) => b.completedOn.getTime() - a.completedOn.getTime());
+
+  const topRated = completed
+    .filter(({ item }) => (item.rating ?? 0) >= 4)
+    .sort((a, b) => b.item.rating! - a.item.rating!); // przy tej samej ocenie: od najnowszych
+
+  // Ukonczone w tym roku oraz wciaz trwajace, dodane do konca tego roku
+  const favorites = items
+    .flatMap((item) => {
+      const date = favoriteDate(item);
+      if (!date) return [];
+      const dateYear = yearMonthInAppZone(date).year;
+      const belongs = item.status === 'IN_PROGRESS' ? dateYear <= year : dateYear === year;
+      return belongs ? [{ item, date }] : [];
+    })
+    .sort((a, b) => b.date.getTime() - a.date.getTime());
+
+  return {
+    year,
+    completed: completed.length,
+    gameHours: completed.reduce((sum, { item }) => sum + gameHours(item), 0),
+    bookPages: completed.reduce((sum, { item }) => sum + bookPages(item), 0),
+    topRated: topRated.map(({ item }) => toMiniItem(item)),
+    favorites: favorites.map(({ item }) => toMiniItem(item)),
+  };
+}
+
+// Biezacy rok (nawet pusty) i wszystkie wczesniejsze z ukonczonymi pozycjami, od najnowszego
+export function computeYearsStats(items: DbItem[], now: Date): YearStats[] {
+  const years = new Set([yearMonthInAppZone(now).year]);
+  for (const item of items) {
+    const completedOn = completionDate(item);
+    if (completedOn) years.add(yearMonthInAppZone(completedOn).year);
+  }
+  return [...years].sort((a, b) => b - a).map((year) => computeYearStats(items, year));
 }
 
 // --- Pomocnicze etykiety (PL) ---

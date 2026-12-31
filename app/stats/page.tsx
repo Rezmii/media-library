@@ -1,24 +1,15 @@
-import {
-  BarChart3,
-  BookOpen,
-  CalendarCheck,
-  Clock,
-  Sparkles,
-  Star,
-  Tags,
-  Trophy,
-} from 'lucide-react';
+import { BarChart3, BookOpen, CalendarCheck, Clock, Star, Tags } from 'lucide-react';
 
-import { yearMonthInAppZone } from '@/core/dates';
 import { buildDiary } from '@/core/diary';
-import { MiniItem, STATUS_LABELS, TYPE_LABELS, computeLibraryStats } from '@/core/stats';
+import { STATUS_LABELS, TYPE_LABELS, computeLibraryStats, computeYearsStats } from '@/core/stats';
 
 import { mediaRepository } from '@/lib/db/media-repository';
 import { cn } from '@/lib/utils';
 
 import { DashboardHeader } from '@/components/domain/dashboard-header';
-import { CoverThumb } from '@/components/domain/stats/cover-thumb';
 import { DiarySection } from '@/components/domain/stats/diary-section';
+import { StatCard } from '@/components/domain/stats/stat-card';
+import { YearInReview } from '@/components/domain/stats/year-in-review';
 
 // Strona jest statyczna, a "ten rok" i pozycje w trakcie zależą od dzisiejszej daty —
 // bez odświeżania nowy miesiąc pojawiłby się dopiero po zmianie w bibliotece.
@@ -40,29 +31,6 @@ const STATUS_BAR: Record<string, string> = {
   BACKLOG: 'bg-zinc-500',
 };
 
-function StatCard({
-  value,
-  label,
-  sub,
-  icon,
-}: {
-  value: string | number;
-  label: string;
-  sub?: string;
-  icon?: React.ReactNode;
-}) {
-  return (
-    <div className="rounded-2xl border border-zinc-800 bg-zinc-900/40 p-5">
-      <div className="mb-1 flex items-center justify-between">
-        <span className="text-3xl font-black tracking-tight text-zinc-100 tabular-nums">{value}</span>
-        {icon && <span className="text-zinc-600">{icon}</span>}
-      </div>
-      <div className="text-sm font-medium text-zinc-400">{label}</div>
-      {sub && <div className="mt-0.5 text-xs text-zinc-500">{sub}</div>}
-    </div>
-  );
-}
-
 function BarRow({
   label,
   count,
@@ -83,7 +51,7 @@ function BarRow({
       <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-zinc-800/80">
         <div className={cn('h-full rounded-full', colorClass)} style={{ width: `${pct}%` }} />
       </div>
-      <div className="w-10 shrink-0 text-right text-sm font-medium tabular-nums text-zinc-300">
+      <div className="w-10 shrink-0 text-right text-sm font-medium text-zinc-300 tabular-nums">
         {count}
       </div>
     </div>
@@ -99,30 +67,11 @@ function SectionTitle({ icon, children }: { icon: React.ReactNode; children: Rea
   );
 }
 
-function CoverRow({ title, items }: { title: string; items: MiniItem[] }) {
-  if (items.length === 0) return null;
-  return (
-    <div className="mt-8">
-      <h4 className="mb-3 text-sm font-semibold text-zinc-300">{title}</h4>
-      <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-10">
-        {items.map((item) => (
-          <CoverThumb
-            key={item.id}
-            title={item.title}
-            coverUrl={item.coverUrl}
-            rating={item.rating}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
 export default async function StatsPage() {
   const items = await mediaRepository.getAll();
   const now = new Date();
-  const year = yearMonthInAppZone(now).year;
-  const stats = computeLibraryStats(items, year);
+  const stats = computeLibraryStats(items);
+  const yearsStats = computeYearsStats(items, now);
 
   const maxType = Math.max(1, ...stats.perType.map((t) => t.count));
   const maxStatus = Math.max(1, ...stats.perStatus.map((s) => s.count));
@@ -133,53 +82,13 @@ export default async function StatsPage() {
 
   return (
     <div className="animate-in fade-in space-y-12 duration-500">
-      <DashboardHeader title="Statystyki" count={stats.total} icon={<BarChart3 className="h-8 w-8" />} />
+      <DashboardHeader
+        title="Statystyki"
+        count={stats.total}
+        icon={<BarChart3 className="h-8 w-8" />}
+      />
 
-      {/* Rok w pigułce */}
-      <section className="rounded-3xl border border-emerald-900/40 bg-gradient-to-br from-emerald-950/30 via-zinc-900/40 to-zinc-900/40 p-6 md:p-8">
-        <div className="mb-6 flex items-center gap-2 text-sm font-semibold tracking-wider text-emerald-400 uppercase">
-          <Sparkles className="h-4 w-4" />
-          Rok w pigułce {year}
-        </div>
-
-        {stats.completedThisYear === 0 ? (
-          <p className="text-sm text-zinc-400">
-            Nic jeszcze nie ukończono w {year}. Oznacz coś jako „Ukończone", aby zobaczyć tu
-            podsumowanie roku.
-          </p>
-        ) : (
-          <>
-            <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
-              <StatCard
-                value={stats.completedThisYear}
-                label="Ukończone w tym roku"
-                icon={<CalendarCheck className="h-5 w-5" />}
-              />
-              <StatCard
-                value={`${stats.gameHoursThisYear}h`}
-                label="Godziny w grach"
-                sub="ukończone w tym roku"
-                icon={<Clock className="h-5 w-5" />}
-              />
-              <StatCard
-                value={stats.bookPagesThisYear}
-                label="Przeczytane strony"
-                sub="ukończone w tym roku"
-                icon={<BookOpen className="h-5 w-5" />}
-              />
-              <StatCard
-                value={stats.topRatedThisYear.length}
-                label="Wysoko oceniane (4–5★)"
-                sub="w tym roku"
-                icon={<Trophy className="h-5 w-5" />}
-              />
-            </div>
-
-            <CoverRow title={`Najlepiej oceniane w ${year}`} items={stats.topRatedThisYear} />
-            <CoverRow title={`Ulubione w ${year}`} items={stats.favoritesThisYear} />
-          </>
-        )}
-      </section>
+      <YearInReview years={yearsStats} />
 
       {/* Przegląd */}
       <section>
