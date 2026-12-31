@@ -1,7 +1,7 @@
 import { MediaItem, Tag } from '@prisma/client';
 
 import { yearMonthInAppZone } from '@/core/dates';
-import { completionDate } from '@/core/diary';
+import { IMPORT_ENDED_AT, completionDate } from '@/core/diary';
 
 type DbItem = MediaItem & { tags?: Tag[] };
 
@@ -35,6 +35,7 @@ export interface LibraryStats {
   bookPagesThisYear: number;
 
   topRatedThisYear: MiniItem[];
+  favoritesThisYear: MiniItem[];
 }
 
 const TYPE_ORDER = ['GAME', 'MOVIE', 'SERIES', 'BOOK', 'ALBUM'];
@@ -42,6 +43,24 @@ const STATUS_ORDER = ['IN_PROGRESS', 'COMPLETED', 'ABANDONED', 'BACKLOG'];
 
 function meta(item: DbItem): Record<string, unknown> {
   return (item.metadata as Record<string, unknown>) || {};
+}
+
+function toMiniItem(item: DbItem): MiniItem {
+  return {
+    id: item.id,
+    title: item.title,
+    coverUrl: item.coverUrl,
+    rating: item.rating || null, // 0 = brak oceny
+    type: item.type,
+  };
+}
+
+// Data, wedlug ktorej ulubiona pozycja nalezy do roku: ukonczenie, a dla pozycji
+// w trakcie — dodanie. Null dla historii wpisanej hurtem (prawdziwy rok nieznany).
+function favoriteDate(item: DbItem): Date | null {
+  if (!item.isFavorite) return null;
+  const date = item.status === 'IN_PROGRESS' ? item.createdAt : completionDate(item);
+  return date && date >= IMPORT_ENDED_AT ? date : null;
 }
 
 function num(value: unknown): number {
@@ -125,13 +144,19 @@ export function computeLibraryStats(items: DbItem[], currentYear: number): Libra
       return (completionDate(b)?.getTime() ?? 0) - (completionDate(a)?.getTime() ?? 0);
     })
     .slice(0, 10)
-    .map((i) => ({
-      id: i.id,
-      title: i.title,
-      coverUrl: i.coverUrl,
-      rating: i.rating,
-      type: i.type,
-    }));
+    .map(toMiniItem);
+
+  // Ukonczone w tym roku oraz wciaz trwajace, najnowsze pierwsze
+  const favoritesThisYear: MiniItem[] = items
+    .map((item) => ({ item, date: favoriteDate(item) }))
+    .filter(
+      ({ item, date }) =>
+        date &&
+        (item.status === 'IN_PROGRESS' || yearMonthInAppZone(date).year === currentYear)
+    )
+    .sort((a, b) => b.date!.getTime() - a.date!.getTime())
+    .slice(0, 10)
+    .map(({ item }) => toMiniItem(item));
 
   return {
     year: currentYear,
@@ -149,6 +174,7 @@ export function computeLibraryStats(items: DbItem[], currentYear: number): Libra
     gameHoursThisYear,
     bookPagesThisYear,
     topRatedThisYear,
+    favoritesThisYear,
   };
 }
 

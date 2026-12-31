@@ -32,7 +32,7 @@ export interface DiaryYear<T extends DiaryItem = DiaryItem> {
 // Do 7.02.2026 biblioteka byla wypelniana hurtem (historia sprzed aplikacji), wiec
 // createdAt tych pozycji nie jest poczatkiem grania/ogladania. Nie rozciagamy ich:
 // inaczej ~95 starych pozycji "w trakcie" powtarzaloby sie w kazdym miesiacu.
-const IMPORT_ENDED_AT = new Date('2026-02-08T00:00:00+01:00');
+export const IMPORT_ENDED_AT = new Date('2026-02-08T00:00:00+01:00');
 
 // Kolejnosc w miesiacu; pozycje z BACKLOG nie sa jeszcze zaczete, wiec ich nie ma.
 const STATUS_RANK: Partial<Record<Status, number>> = {

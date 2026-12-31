@@ -11,7 +11,7 @@ import {
 
 import { yearMonthInAppZone } from '@/core/dates';
 import { buildDiary } from '@/core/diary';
-import { STATUS_LABELS, TYPE_LABELS, computeLibraryStats } from '@/core/stats';
+import { MiniItem, STATUS_LABELS, TYPE_LABELS, computeLibraryStats } from '@/core/stats';
 
 import { mediaRepository } from '@/lib/db/media-repository';
 import { cn } from '@/lib/utils';
@@ -99,6 +99,25 @@ function SectionTitle({ icon, children }: { icon: React.ReactNode; children: Rea
   );
 }
 
+function CoverRow({ title, items }: { title: string; items: MiniItem[] }) {
+  if (items.length === 0) return null;
+  return (
+    <div className="mt-8">
+      <h4 className="mb-3 text-sm font-semibold text-zinc-300">{title}</h4>
+      <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-10">
+        {items.map((item) => (
+          <CoverThumb
+            key={item.id}
+            title={item.title}
+            coverUrl={item.coverUrl}
+            rating={item.rating}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default async function StatsPage() {
   const items = await mediaRepository.getAll();
   const now = new Date();
@@ -156,23 +175,8 @@ export default async function StatsPage() {
               />
             </div>
 
-            {stats.topRatedThisYear.length > 0 && (
-              <div className="mt-8">
-                <h4 className="mb-3 text-sm font-semibold text-zinc-300">
-                  Najlepiej oceniane w {year}
-                </h4>
-                <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-10">
-                  {stats.topRatedThisYear.map((item) => (
-                    <CoverThumb
-                      key={item.id}
-                      title={item.title}
-                      coverUrl={item.coverUrl}
-                      rating={item.rating}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
+            <CoverRow title={`Najlepiej oceniane w ${year}`} items={stats.topRatedThisYear} />
+            <CoverRow title={`Ulubione w ${year}`} items={stats.favoritesThisYear} />
           </>
         )}
       </section>
