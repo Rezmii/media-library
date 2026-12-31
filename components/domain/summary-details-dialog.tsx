@@ -18,7 +18,9 @@ import { useMediaTexts } from './use-media-texts';
 
 interface SummaryDetailsDialogProps {
   item: UnifiedMediaItem; // rekord z bazy (ID z bazy)
-  children: React.ReactNode;
+  children?: React.ReactNode; // klikniecie otwiera okno; brak przy `defaultOpen`
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
   // Wyszukiwarka trzyma wlasna liste wynikow, wiec musi wiedziec o zmianie.
   onMoved?: (book: UnifiedMediaItem) => void;
   onDeleted?: () => void;
@@ -28,10 +30,16 @@ interface SummaryDetailsDialogProps {
 export function SummaryDetailsDialog({
   item,
   children,
+  defaultOpen = false,
+  onOpenChange,
   onMoved,
   onDeleted,
 }: SummaryDetailsDialogProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(defaultOpen);
+  const setOpen = (nextOpen: boolean) => {
+    setOpenState(nextOpen);
+    onOpenChange?.(nextOpen);
+  };
   const [isMoving, setIsMoving] = useState(false);
   const { texts, loading: textsLoading, failed: textsFailed } = useMediaTexts(item, open);
 
@@ -60,11 +68,13 @@ export function SummaryDetailsDialog({
 
   return (
     <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <button type="button" className="block w-full cursor-pointer text-left">
-          {children}
-        </button>
-      </DialogTrigger>
+      {children && (
+        <DialogTrigger asChild>
+          <button type="button" className="block w-full cursor-pointer text-left">
+            {children}
+          </button>
+        </DialogTrigger>
+      )}
 
       <DialogContent
         aria-describedby={undefined}

@@ -3,9 +3,12 @@
 import { useState } from 'react';
 
 import { updateStatusAction } from '@/actions/media-actions';
+import { STATUSES } from '@/config/statuses';
 import { Status } from '@prisma/client';
-import { CheckCircle2, Circle, Loader2, PlayCircle, XCircle } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
+
+import type { UnifiedMediaItem } from '@/core/types/media';
 
 import { cn } from '@/lib/utils';
 
@@ -17,17 +20,23 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 
+import { useQuickReview } from './quick-review/quick-review-provider';
+
 interface StatusSelectorProps {
   id: string;
   currentStatus: Status;
   className?: string;
+  // Podane = zmiana poza oknem szczegolow: po ukonczeniu pokazujemy panel z ocena i notatka.
+  reviewItem?: UnifiedMediaItem;
 }
 
 export function StatusSelector({
   id,
   currentStatus: statusFromProps,
   className,
+  reviewItem,
 }: StatusSelectorProps) {
+  const quickReview = useQuickReview();
   const [isUpdating, setIsUpdating] = useState(false);
 
   // Lokalna kopia statusu: po udanej zmianie pokazujemy nowy od razu, nawet gdy
@@ -39,13 +48,6 @@ export function StatusSelector({
     setCurrentStatus(statusFromProps);
   }
 
-  const statusConfig: Record<Status, { label: string; icon: any; color: string }> = {
-    BACKLOG: { label: 'Do zrobienia', icon: Circle, color: 'text-zinc-400' },
-    IN_PROGRESS: { label: 'W trakcie', icon: PlayCircle, color: 'text-blue-400' },
-    COMPLETED: { label: 'Ukończone', icon: CheckCircle2, color: 'text-emerald-400' },
-    ABANDONED: { label: 'Porzucone', icon: XCircle, color: 'text-red-400' },
-  };
-
   const handleStatusChange = async (newStatus: Status) => {
     if (newStatus === currentStatus) return;
 
@@ -55,15 +57,20 @@ export function StatusSelector({
 
     if (result.success) {
       setCurrentStatus(newStatus);
+      if (newStatus === 'COMPLETED' && reviewItem) {
+        quickReview.open(reviewItem);
+        return;
+      }
+      quickReview.close(id); // np. "Ukończone" klikniete przez pomylke i cofniete
       toast.success('Zmieniono status', {
-        description: `Nowy status: ${statusConfig[newStatus].label}`,
+        description: `Nowy status: ${STATUSES[newStatus].label}`,
       });
     } else {
       toast.error('Błąd', { description: 'Nie udało się zapisać zmian.' });
     }
   };
 
-  const CurrentIcon = statusConfig[currentStatus].icon;
+  const CurrentIcon = STATUSES[currentStatus].icon;
 
   return (
     <DropdownMenu>
@@ -73,7 +80,7 @@ export function StatusSelector({
           size="sm"
           className={cn(
             'h-7 gap-1.5 border border-white/10 bg-black/60 px-2 text-xs font-semibold shadow-sm backdrop-blur-md transition-all hover:bg-black/80',
-            statusConfig[currentStatus].color,
+            STATUSES[currentStatus].color,
             className
           )}
           disabled={isUpdating}
@@ -84,12 +91,12 @@ export function StatusSelector({
           ) : (
             <CurrentIcon className="h-3.5 w-3.5" />
           )}
-          {statusConfig[currentStatus].label}
+          {STATUSES[currentStatus].label}
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-40 border-zinc-800 bg-zinc-950">
-        {(Object.keys(statusConfig) as Status[]).map((status) => {
-          const config = statusConfig[status];
+        {(Object.keys(STATUSES) as Status[]).map((status) => {
+          const config = STATUSES[status];
           const Icon = config.icon;
           return (
             <DropdownMenuItem

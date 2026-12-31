@@ -87,6 +87,10 @@ Wydawca, strony, tłumacz i opis dochodzą przy dodawaniu i w oknie, nie przy wy
 
 `<LibraryView>` to "use client" hub renderowany przez wszystkie strony list — trzyma stan filtrów (tagi, ulubione, lokalna fraza Fuse.js); karty rysuje `<LibraryGrid>`. `<MediaDetailsDialog>` lazy-pobiera szczegóły z `GET /api/details` (`lib/media-details.ts`); nowe sekcje okna to osobne pliki w `components/domain/details/`. Dane dodatkowe (seria, sklepy, DLC) przy błędzie ustawiają `incomplete`, a okno pokazuje „Spróbuj ponownie”. `components/ui/` to shadcn (alias `@/components/ui`).
 
+**Ctrl+K** (`components/domain/library-search/`, w `app/layout.tsx`): spis biblioteki z `GET /api/library`, dopasowanie w `core/library-search.ts`, pełny rekord z `GET /api/media/[id]`. Okna szczegółów otwiera przez `defaultOpen`, bez karty.
+
+**Panel po ukończeniu** (`components/domain/quick-review/`, też w layoucie, bo karta po ukończeniu zmienia miejsce): pokazuje się, gdy `StatusSelector` dostał `reviewItem`, czyli na karcie, nie w oknie. `updateMediaDetailsAction` zapisuje tylko podane pola — panel nie może nadpisać tego, co zmieniono w oknie.
+
 ### Model danych
 
 ```

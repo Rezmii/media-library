@@ -56,7 +56,9 @@ import { useMediaTexts } from './use-media-texts';
 
 interface MediaDetailsDialogProps {
   item: UnifiedMediaItem;
-  children: React.ReactNode;
+  children?: React.ReactNode; // klikniecie otwiera okno; brak przy `defaultOpen`
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
   onAdd?: (item: UnifiedMediaItem) => void;
   onAddSummary?: (item: UnifiedMediaItem) => void; // poboczna opcja, tylko ksiazki
   addsSummary?: boolean; // onAdd dodaje streszczenie (wyszukiwarka w widoku streszczen)
@@ -76,6 +78,8 @@ const getTmdbPersonUrl = (id?: number, name?: string) => {
 export function MediaDetailsDialog({
   item: rawItem,
   children,
+  defaultOpen = false,
+  onOpenChange,
   onAdd,
   onAddSummary,
   addsSummary = false,
@@ -92,7 +96,11 @@ export function MediaDetailsDialog({
   // ale bez rekordu, nie moze niczego zapisywac — ID z API nie istnieje w bazie.
   const inLibrary = !!item.isAdded && !!item.status;
 
-  const [open, setOpen] = useState(false);
+  const [open, setOpenState] = useState(defaultOpen);
+  const setOpen = (nextOpen: boolean) => {
+    setOpenState(nextOpen);
+    onOpenChange?.(nextOpen);
+  };
   const [note, setNote] = useState(item.note || '');
   const [rating, setRating] = useState(item.rating || 0);
   const [isSaving, setIsSaving] = useState(false);
@@ -265,7 +273,7 @@ export function MediaDetailsDialog({
   const handleRatingChange = async (newRating: number) => {
     setRating(newRating);
 
-    const result = await updateMediaDetailsAction(item.externalId, newRating, note);
+    const result = await updateMediaDetailsAction(item.externalId, { rating: newRating, note });
 
     if (result.success) {
       // Zapis oceny wysyla tez biezaca notatke, wiec ona tez jest juz zapisana.
@@ -279,7 +287,7 @@ export function MediaDetailsDialog({
 
   const saveNote = async (value: string) => {
     setIsSavingNote(true);
-    const result = await updateMediaDetailsAction(item.externalId, rating, value);
+    const result = await updateMediaDetailsAction(item.externalId, { rating, note: value });
     setIsSavingNote(false);
 
     if (result.success) {
@@ -394,9 +402,11 @@ export function MediaDetailsDialog({
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger asChild>
-        <div className="cursor-pointer">{children}</div>
-      </DialogTrigger>
+      {children && (
+        <DialogTrigger asChild>
+          <div className="cursor-pointer">{children}</div>
+        </DialogTrigger>
+      )}
 
       <DialogContent className="flex h-[95vh] w-[95vw] flex-col gap-0 overflow-hidden border-zinc-800 bg-zinc-950 p-0 md:h-[80vh] md:w-[80vw] md:max-w-[80vw] md:flex-row">
         <DialogTitle className="sr-only">{item.title}</DialogTitle>

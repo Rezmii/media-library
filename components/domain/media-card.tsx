@@ -231,7 +231,7 @@ export function MediaCard({ item, onAdd, onAddSummary, isAdded = false }: MediaC
                 )}
               </div>
 
-              <StatusSelector id={item.externalId} currentStatus={item.status} />
+              <StatusSelector id={item.externalId} currentStatus={item.status} reviewItem={item} />
             </div>
             <div
               className="absolute bottom-2 left-2 z-20 transition-opacity duration-200"

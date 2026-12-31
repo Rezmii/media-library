@@ -5,8 +5,9 @@ import { MediaItem, MediaType, Prisma, PrismaClient, Status, Tag } from '@prisma
 import { sortTimestamp } from '@/core/activity';
 import { type BookFormat, type BookMetadata, withBookFormat } from '@/core/book-format';
 import { isSummary, toBookMetadata } from '@/core/book-summary';
+import type { LibraryEntry } from '@/core/library-search';
 import { TagInput, manualTagCategory } from '@/core/tags';
-import type { MediaTexts } from '@/core/types/media';
+import type { MediaTexts, ReviewChanges } from '@/core/types/media';
 
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL!,
@@ -124,6 +125,38 @@ export const mediaRepository = {
     return result;
   },
 
+  // Lekki spis calej biblioteki (ze streszczeniami) do wyszukiwarki Ctrl+K, najnowsze
+  // na poczatku. Same potrzebne pola, bez tagow i opisow.
+  getSearchEntries: async (): Promise<LibraryEntry[]> => {
+    const rows = await db.$queryRaw<
+      (LibraryEntry & {
+        createdAt: Date;
+        completedAt: Date | null;
+        orderAt: Date | null;
+        lastProgressAt: string | null;
+      })[]
+    >(
+      Prisma.sql`SELECT id, title, type::text AS type, status::text AS status, "coverUrl",
+                        "createdAt", "completedAt", "orderAt",
+                        metadata->>'releaseDate' AS "releaseDate",
+                        metadata->>'originalTitle' AS "originalTitle",
+                        COALESCE(metadata->>'author', metadata->>'artist') AS creator,
+                        metadata->>'lastProgressAt' AS "lastProgressAt",
+                        COALESCE(metadata->>'summary', '') = 'true' AS "isSummary"
+                 FROM "MediaItem"`
+    );
+    return rows
+      .map(({ createdAt, completedAt, orderAt, lastProgressAt, ...entry }) => ({
+        entry,
+        ts: sortTimestamp({ createdAt, completedAt, orderAt, metadata: { lastProgressAt } }),
+      }))
+      .sort((a, b) => b.ts - a.ts)
+      .map(({ entry }) => entry);
+  },
+
+  getById: async (id: string) =>
+    db.mediaItem.findUnique({ where: { id }, include: { tags: true } }),
+
   // Opis i tlo do okna szczegolow (listy ich nie wysylaja, patrz core/metadata-fields.ts)
   getTexts: async (id: string): Promise<MediaTexts> => {
     const item = await db.mediaItem.findUnique({ where: { id }, select: { metadata: true } });
@@ -196,14 +229,16 @@ export const mediaRepository = {
     );
   },
 
-  updateDetails: async (id: string, data: { rating: number | null; note: string | null }) => {
+  // Zapisuje tylko podane pola — pominiete zostaja w bazie bez zmian.
+  updateDetails: async (id: string, changes: ReviewChanges) => {
+    const { rating, note } = changes;
     return db.mediaItem.update({
       where: { id },
       data: {
         // 0 = "brak oceny" (domyslna wartosc gwiazdek w modalu) -> zapisujemy null
-        rating: data.rating && data.rating > 0 ? data.rating : null,
+        ...(rating !== undefined && { rating: rating && rating > 0 ? rating : null }),
         // Pusta notatka (np. wyczyszczona przy autozapisie) = brak notatki
-        note: data.note?.trim() ? data.note : null,
+        ...(note !== undefined && { note: note?.trim() ? note : null }),
       },
     });
   },

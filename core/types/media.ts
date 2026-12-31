@@ -28,6 +28,12 @@ export interface UnifiedMediaItem {
   libraryItem?: UnifiedMediaItem;
 }
 
+// Zmiana oceny lub notatki. Pominiete pole zostaje w bazie bez zmian.
+export interface ReviewChanges {
+  rating?: number | null;
+  note?: string | null;
+}
+
 export interface SearchMediaResult {
   items: UnifiedMediaItem[];
   // Serwisy, ktore nie odpowiedzialy — UI odroznia to od braku wynikow.

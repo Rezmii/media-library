@@ -23,7 +23,7 @@ import {
   uniqueTags,
   yearTags,
 } from '@/core/tags';
-import { SearchMediaResult, UnifiedMediaItem } from '@/core/types/media';
+import { ReviewChanges, SearchMediaResult, UnifiedMediaItem } from '@/core/types/media';
 
 import { googleBooksClient } from '@/lib/api-clients/google-books';
 import { openLibraryClient } from '@/lib/api-clients/open-library';
@@ -308,13 +308,9 @@ export async function updateStatusAction(id: string, status: Status) {
   }
 }
 
-export async function updateMediaDetailsAction(
-  id: string,
-  rating: number | null,
-  note: string | null
-) {
+export async function updateMediaDetailsAction(id: string, changes: ReviewChanges) {
   try {
-    await mediaRepository.updateDetails(id, { rating, note });
+    await mediaRepository.updateDetails(id, changes);
 
     revalidatePaths();
 

@@ -11,6 +11,7 @@ import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
 import { HoverPrefetchLink } from './hover-prefetch-link';
+import { SearchButton } from './search-button';
 
 export function SidebarContent() {
   const pathname = usePathname();
@@ -25,6 +26,11 @@ export function SidebarContent() {
           <Ghost className="text-primary h-8 w-8" />
           <span>Media Library</span>
         </HoverPrefetchLink>
+      </div>
+
+      {/* Na telefonie „Szukaj” jest na górnej belce */}
+      <div className="hidden px-3 md:block">
+        <SearchButton showShortcut className="h-11 w-full justify-start px-4 text-base" />
       </div>
 
       <ScrollArea className="flex-1 px-3 py-3">
