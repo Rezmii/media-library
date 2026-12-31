@@ -85,7 +85,7 @@ Wydawca, strony, tłumacz i opis dochodzą przy dodawaniu i w oknie, nie przy wy
 
 ### Klient (`components/domain/`)
 
-`<LibraryView>` to "use client" hub renderowany przez wszystkie strony list — trzyma stan filtrów (tagi, ulubione, lokalna fraza Fuse.js) i animacje siatki (Framer Motion `layout`). `<MediaDetailsDialog>` lazy-pobiera szczegóły z `GET /api/details` (`lib/media-details.ts`); nowe sekcje okna to osobne pliki w `components/domain/details/`. Dane dodatkowe (seria, sklepy, DLC) przy błędzie ustawiają `incomplete`, a okno pokazuje „Spróbuj ponownie”. `components/ui/` to shadcn (alias `@/components/ui`).
+`<LibraryView>` to "use client" hub renderowany przez wszystkie strony list — trzyma stan filtrów (tagi, ulubione, lokalna fraza Fuse.js); karty rysuje `<LibraryGrid>`. `<MediaDetailsDialog>` lazy-pobiera szczegóły z `GET /api/details` (`lib/media-details.ts`); nowe sekcje okna to osobne pliki w `components/domain/details/`. Dane dodatkowe (seria, sklepy, DLC) przy błędzie ustawiają `incomplete`, a okno pokazuje „Spróbuj ponownie”. `components/ui/` to shadcn (alias `@/components/ui`).
 
 ### Model danych
 
@@ -103,6 +103,13 @@ Tag       { id, name (unique), items: MediaItem[] }
 - Streszczenie książki to `BOOK` z `metadata.summary: true` (`core/book-summary.ts`). `mediaRepository.getAll` pomija streszczenia, zwraca je tylko `getSummaries`; `getLibraryKeys` i `getByLibraryKeys` je zawierają, bo wyszukiwarka oznacza „masz streszczenie”. Nowe zapytanie, które omija `getAll`, musi je odfiltrować samo.
 - **Serial jest `COMPLETED` dopiero, gdy się zakończył (TMDB `Ended`/`Canceled`) i wszystkie sezony są obejrzane** — reguła w `core/series.ts`. Obejrzenie wszystkiego, co dotąd wyszło, zostawia go w `IN_PROGRESS`.
 - Tagi są auto-generowane przy `addToLibraryAction` (gatunki, platformy, reżyser + top 5 aktorów, autor książki) — przy edycji tej logiki sprawdź też endpointy w `app/api/admin/sync-*-tags`, które wstecznie dosypują tagi do istniejących rekordów.
+
+### Szybkość — zasady
+
+- **Listy nie wysyłają opisu i tła.** Mapper wycina je przez `core/metadata-fields.ts`; okno szczegółów dociąga je hookiem `useMediaTexts` z `app/api/media/[id]/texts`. Pole `metadata` potrzebne tylko w oknie dopisz tam, a nie czytaj z `item.metadata`.
+- **Okładki mają `loader={coverLoader}` i `sizes`** (`lib/cover-url.ts`): mniejszy rozmiar bierzemy prosto od dostawcy, bez przeróbek Vercela (limit darmowego planu). `images.imageSizes` w `next.config.ts` jest dobrane do szerokości TMDB.
+- **Linki do bibliotek przez `HoverPrefetchLink`**, nie `<Link>` — zwykły pobiera dane wszystkich bibliotek przy każdym wejściu.
+- **Karty powstają przy przewijaniu** (`DeferredCard`), a siatka (`LibraryGrid`, `memo`) nie ma animacji `layout`.
 
 ### Domeny obrazów
 

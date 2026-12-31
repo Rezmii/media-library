@@ -62,6 +62,12 @@ export interface CriticScores {
   metacritic?: number;
 }
 
+// Dlugie pola z bazy, dociagane po otwarciu okna szczegolow (nie ma ich na listach)
+export interface MediaTexts {
+  description: string | null;
+  backdropUrl: string | null;
+}
+
 export interface UnifiedMediaDetails {
   // Czesc danych nie doszla (np. DLC albo zrzuty) — UI proponuje ponowienie.
   incomplete?: boolean;

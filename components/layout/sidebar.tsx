@@ -1,6 +1,5 @@
 'use client';
 
-import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 import { navItems } from '@/config/nav';
@@ -11,19 +10,21 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 
+import { HoverPrefetchLink } from './hover-prefetch-link';
+
 export function SidebarContent() {
   const pathname = usePathname();
 
   return (
     <div className="flex h-full w-full flex-col gap-4 border-r bg-zinc-950/95 py-4 shadow-2xl backdrop-blur-xl">
       <div className="flex h-16 items-center px-6">
-        <Link
+        <HoverPrefetchLink
           href="/"
           className="flex items-center gap-3 text-2xl font-bold tracking-tight text-white"
         >
           <Ghost className="text-primary h-8 w-8" />
           <span>Media Library</span>
-        </Link>
+        </HoverPrefetchLink>
       </div>
 
       <ScrollArea className="flex-1 px-3 py-3">
@@ -47,10 +48,10 @@ export function SidebarContent() {
                       isActive && 'bg-zinc-800 font-medium text-white shadow-sm'
                     )}
                   >
-                    <Link href={item.href}>
+                    <HoverPrefetchLink href={item.href}>
                       <Icon className="!h-6 !w-6 shrink-0 stroke-[1.5]" />
                       {item.title}
-                    </Link>
+                    </HoverPrefetchLink>
                   </Button>
                 );
               })}

@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 
 import { DeleteMediaButton } from './delete-media-button';
+import { useMediaTexts } from './use-media-texts';
 
 interface SummaryDetailsDialogProps {
   item: UnifiedMediaItem; // rekord z bazy (ID z bazy)
@@ -32,6 +33,7 @@ export function SummaryDetailsDialog({
 }: SummaryDetailsDialogProps) {
   const [open, setOpen] = useState(false);
   const [isMoving, setIsMoving] = useState(false);
+  const { texts, loading: textsLoading, failed: textsFailed } = useMediaTexts(item, open);
 
   const facts = [
     { label: 'Autor', value: item.metadata.author },
@@ -96,9 +98,15 @@ export function SummaryDetailsDialog({
               ))}
             </dl>
 
-            {item.metadata.description && (
+            {textsLoading && (
+              <div className="animate-pulse space-y-3 py-1" aria-label="Wczytuję opis">
+                <div className="h-4 rounded bg-zinc-800" />
+                <div className="h-4 w-2/3 rounded bg-zinc-800" />
+              </div>
+            )}
+            {(texts.description || textsFailed) && (
               <p className="text-base leading-relaxed whitespace-pre-line text-zinc-300">
-                {item.metadata.description}
+                {texts.description || 'Nie udało się wczytać opisu.'}
               </p>
             )}
           </div>

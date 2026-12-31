@@ -91,7 +91,7 @@ export function RecentMediaSlider({
         )}
       </div>
 
-      <AnimatePresence mode="wait">
+      <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={page}
           initial={{ opacity: 0, x: 16 }}

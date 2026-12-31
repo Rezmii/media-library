@@ -5,6 +5,8 @@ const nextConfig: NextConfig = {
   agentRules: false,
   experimental: { agentUpgrade: false },
   images: {
+    // Szerokosci z TMDB, zeby okladka na karcie trafiala dokladnie w w342 (patrz lib/cover-url.ts)
+    imageSizes: [92, 185, 342, 500],
     remotePatterns: [
       { protocol: 'https', hostname: 'i.scdn.co' }, // Spotify
       { protocol: 'https', hostname: 'media.rawg.io' }, // RAWG (Gry)

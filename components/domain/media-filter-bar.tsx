@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useState } from 'react';
 
-import { ArrowDownUp, Check, ChevronDown, Filter, Heart, X } from 'lucide-react';
-
 import { MEDIA_FLAGS } from '@/config/flags';
+import { defaultFilter } from 'cmdk';
+import { ArrowDownUp, Check, ChevronDown, Filter, Heart, X } from 'lucide-react';
 
 import { UnifiedMediaItem } from '@/core/types/media';
 
@@ -40,13 +40,21 @@ export type SortKey = 'date' | 'rating' | 'title' | 'year' | 'length' | 'random'
 export type SortDir = 'asc' | 'desc';
 
 export const STATUS_OPTIONS: { value: StatusValue; label: string; active: string }[] = [
-  { value: 'IN_PROGRESS', label: 'W trakcie', active: 'border-blue-500/50 bg-blue-950/30 text-blue-300' },
+  {
+    value: 'IN_PROGRESS',
+    label: 'W trakcie',
+    active: 'border-blue-500/50 bg-blue-950/30 text-blue-300',
+  },
   {
     value: 'COMPLETED',
     label: 'Ukończone',
     active: 'border-emerald-500/50 bg-emerald-950/30 text-emerald-300',
   },
-  { value: 'ABANDONED', label: 'Porzucone', active: 'border-red-500/50 bg-red-950/30 text-red-300' },
+  {
+    value: 'ABANDONED',
+    label: 'Porzucone',
+    active: 'border-red-500/50 bg-red-950/30 text-red-300',
+  },
 ];
 
 export const SORT_LABELS: Record<SortKey, string> = {
@@ -187,6 +195,19 @@ function getTagCategory(tag: string): string {
 
   // 7. Reszta
   return 'Inne tagi';
+}
+
+// Kategoria potrafi miec ponad tysiac tagow (tworcy). Tyle najczestszych pokazujemy naraz,
+// a w trakcie szukania tyle najtrafniejszych.
+const MAX_TAGS_PER_CATEGORY = 40;
+
+function matchingTags(tags: { tag: string; count: number }[], search: string) {
+  if (!search) return tags;
+  return tags
+    .map((entry) => ({ entry, score: defaultFilter(entry.tag, search) }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score)
+    .map(({ entry }) => entry);
 }
 
 interface MediaFilterBarProps {
@@ -402,7 +423,9 @@ export function MediaFilterBar({
                 onValueChange={setSearch}
               />
               <CommandList className="custom-scrollbar max-h-[400px] overflow-y-auto">
-                <CommandEmpty>Nie znaleziono tagu.</CommandEmpty>
+                {/* cmdk liczy tylko wyrenderowane tagi, a zwiniete kategorie ich nie renderuja —
+                    bez warunku komunikat bylby widoczny zaraz po otwarciu filtra. */}
+                {search.length > 0 && <CommandEmpty>Nie znaleziono tagu.</CommandEmpty>}
 
                 {sortedCategories.map((category) => {
                   const tagsArray = groupedTags[category];
@@ -410,6 +433,8 @@ export function MediaFilterBar({
 
                   // Kategoria jest rozwinięta jeśli użyto wyszukiwarki LUB ręcznie rozwinięto
                   const isExpanded = search.length > 0 || expandedCategories.includes(category);
+                  const matching = isExpanded ? matchingTags(tagsArray, search) : [];
+                  const visibleTags = matching.slice(0, MAX_TAGS_PER_CATEGORY);
 
                   return (
                     <div key={category}>
@@ -439,32 +464,37 @@ export function MediaFilterBar({
                           </div>
                         }
                       >
-                        {isExpanded &&
-                          tagsArray.map(({ tag, count }) => {
-                            const isSelected = selectedTags.includes(tag);
-                            return (
-                              <CommandItem
-                                key={tag}
-                                onSelect={() => toggleTag(tag)}
-                                className="cursor-pointer"
+                        {visibleTags.map(({ tag, count }) => {
+                          const isSelected = selectedTags.includes(tag);
+                          return (
+                            <CommandItem
+                              key={tag}
+                              onSelect={() => toggleTag(tag)}
+                              className="cursor-pointer"
+                            >
+                              <div
+                                className={cn(
+                                  'border-primary mr-2 flex h-4 w-4 items-center justify-center rounded-sm border transition-colors',
+                                  isSelected
+                                    ? 'bg-primary text-primary-foreground'
+                                    : 'opacity-50 [&_svg]:invisible'
+                                )}
                               >
-                                <div
-                                  className={cn(
-                                    'border-primary mr-2 flex h-4 w-4 items-center justify-center rounded-sm border transition-colors',
-                                    isSelected
-                                      ? 'bg-primary text-primary-foreground'
-                                      : 'opacity-50 [&_svg]:invisible'
-                                  )}
-                                >
-                                  <Check className="h-3 w-3" />
-                                </div>
-                                <span className="truncate">{tag}</span>
-                                <span className="text-muted-foreground ml-auto pl-2 font-mono text-xs">
-                                  {count}
-                                </span>
-                              </CommandItem>
-                            );
-                          })}
+                                <Check className="h-3 w-3" />
+                              </div>
+                              <span className="truncate">{tag}</span>
+                              <span className="text-muted-foreground ml-auto pl-2 font-mono text-xs">
+                                {count}
+                              </span>
+                            </CommandItem>
+                          );
+                        })}
+                        {matching.length > visibleTags.length && (
+                          <p className="px-2 py-1.5 text-xs text-zinc-500">
+                            Pokazano {visibleTags.length} z {matching.length}. Resztę znajdziesz w
+                            polu szukania u góry.
+                          </p>
+                        )}
                       </CommandGroup>
                       <CommandSeparator className="bg-zinc-800/50" />
                     </div>
@@ -563,7 +593,10 @@ export function MediaFilterBar({
               <span className="ml-1 text-zinc-500">{sortDir === 'desc' ? '↓' : '↑'}</span>
             </Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-48 border-zinc-800 bg-zinc-950 text-zinc-200">
+          <DropdownMenuContent
+            align="end"
+            className="w-48 border-zinc-800 bg-zinc-950 text-zinc-200"
+          >
             <DropdownMenuLabel className="text-zinc-400">Sortuj według</DropdownMenuLabel>
             <DropdownMenuRadioGroup
               value={sortKey}

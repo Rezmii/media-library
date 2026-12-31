@@ -2,6 +2,7 @@ import { MediaItem, Tag } from '@prisma/client';
 
 import { sortTimestamp } from '@/core/activity';
 import { formatDatePl } from '@/core/dates';
+import { metadataForList } from '@/core/metadata-fields';
 import { UnifiedMediaItem } from '@/core/types/media';
 
 type DbMediaItem = MediaItem & { tags?: Tag[] };
@@ -19,7 +20,7 @@ export function mapDatabaseItemToUnified(dbItem: DbMediaItem): UnifiedMediaItem 
     rating: dbItem.rating && dbItem.rating > 0 ? dbItem.rating : null,
     note: dbItem.note,
 
-    metadata: (dbItem.metadata as Record<string, any>) || {},
+    metadata: metadataForList(metadata),
     // Brak daty premiery = brak (nie podstawiamy roku dodania, bo UI pokazuje to
     // jako "Data premiery" i sortuje po tym "Rok premiery").
     releaseDate: metadata.releaseDate || undefined,

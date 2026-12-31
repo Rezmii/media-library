@@ -1,5 +1,3 @@
-import Link from 'next/link';
-
 import { navItems } from '@/config/nav';
 import { ArrowRight, LayoutGrid } from 'lucide-react';
 
@@ -11,6 +9,7 @@ import { pluralPl } from '@/lib/utils';
 import { DashboardHeader } from '@/components/domain/dashboard-header';
 import { InProgressShelf } from '@/components/domain/in-progress-shelf';
 import { RecentMediaSlider } from '@/components/domain/recent-media-slider';
+import { HoverPrefetchLink } from '@/components/layout/hover-prefetch-link';
 import { Separator } from '@/components/ui/separator';
 
 export default async function Dashboard() {
@@ -28,7 +27,7 @@ export default async function Dashboard() {
     .filter((item) => item.href !== '/' && item.href !== '/stats');
 
   return (
-    <div className="animate-in fade-in space-y-12 duration-500">
+    <div className="space-y-12">
       <DashboardHeader
         title="Biblioteka"
         count={items.length}
@@ -63,7 +62,7 @@ export default async function Dashboard() {
               count = items.filter((i) => i.isFavorite).length;
 
             return (
-              <Link
+              <HoverPrefetchLink
                 key={category.href}
                 href={category.href}
                 className="group relative overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 transition-all hover:scale-[1.02] hover:border-zinc-700 hover:bg-zinc-900 hover:shadow-xl"
@@ -85,7 +84,7 @@ export default async function Dashboard() {
                 </div>
 
                 <div className="bg-primary/5 group-hover:bg-primary/10 absolute -right-12 -bottom-12 h-32 w-32 rounded-full blur-3xl transition-colors" />
-              </Link>
+              </HoverPrefetchLink>
             );
           })}
         </div>

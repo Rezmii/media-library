@@ -26,6 +26,7 @@ import { UnifiedMediaItem } from '@/core/types/media';
 
 import { cn } from '@/lib/utils';
 
+import { DeferredCard, EAGER_CARDS } from './deferred-card';
 import { MediaCard } from './media-card';
 import { MediaDetailsDialog } from './media-details-dialog';
 
@@ -89,12 +90,14 @@ export function SortableMediaGrid({ items, className, onReorder }: SortableMedia
     >
       <SortableContext items={items.map((i) => i.externalId)} strategy={rectSortingStrategy}>
         <div className={className}>
-          {items.map((item) => (
-            <SortableCard key={item.externalId} id={item.externalId} suppressClick={suppressClick}>
-              <MediaDetailsDialog item={item}>
-                <MediaCard item={item} isAdded={true} />
-              </MediaDetailsDialog>
-            </SortableCard>
+          {items.map((item, index) => (
+            <DeferredCard key={item.externalId} title={item.title} eager={index < EAGER_CARDS}>
+              <SortableCard id={item.externalId} suppressClick={suppressClick}>
+                <MediaDetailsDialog item={item}>
+                  <MediaCard item={item} isAdded={true} />
+                </MediaDetailsDialog>
+              </SortableCard>
+            </DeferredCard>
           ))}
         </div>
       </SortableContext>

@@ -37,6 +37,7 @@ import { type BookFormat, bookFormatOf } from '@/core/book-format';
 import { isSeriesFinished, isSeriesFullyWatched } from '@/core/series';
 import { UnifiedMediaDetails, UnifiedMediaItem } from '@/core/types/media';
 
+import { coverLoader, coverUrl } from '@/lib/cover-url';
 import { cn } from '@/lib/utils';
 
 import { Button } from '@/components/ui/button';
@@ -63,6 +64,7 @@ import { MediaBadge } from './media-badge';
 import { StarRating } from './star-rating';
 import { StatusSelector } from './status-selector';
 import { TagManager } from './tag-manager';
+import { useMediaTexts } from './use-media-texts';
 
 interface MediaDetailsDialogProps {
   item: UnifiedMediaItem;
@@ -71,6 +73,10 @@ interface MediaDetailsDialogProps {
   onAddSummary?: (item: UnifiedMediaItem) => void; // poboczna opcja, tylko ksiazki
   addsSummary?: boolean; // onAdd dodaje streszczenie (wyszukiwarka w widoku streszczen)
 }
+
+// Zdjecia obsady: 2 kolumny na telefonie, 5 w prawej czesci okna na komputerze (ok. 9vw).
+// Podajemy troche wiecej, zeby zamiast w185 (piksel w piksel, lekko miekkie) szlo w342.
+const CAST_PHOTO_SIZES = '(max-width: 639px) 45vw, (max-width: 767px) 30vw, 11vw';
 
 const getTmdbPersonUrl = (id?: number, name?: string) => {
   if (id) return `https://www.themoviedb.org/person/${id}`;
@@ -231,19 +237,39 @@ export function MediaDetailsDialog({
     return `${minutes}:${Number(seconds) < 10 ? '0' : ''}${seconds}`;
   };
 
-  const bookData = item.type === 'BOOK' ? resolveBookData(item.metadata, details) : null;
+  const { texts, loading: textsLoading, failed: textsFailed } = useMediaTexts(item, open);
+
+  // Zapisany opis nie przychodzi z lista, tylko z `texts`
+  const bookData =
+    item.type === 'BOOK'
+      ? resolveBookData({ ...item.metadata, description: texts.description }, details)
+      : null;
   const pageCount = bookData?.pageCount ?? 0;
   const isAwaitingBookData =
     item.type === 'BOOK' && !hasBookData(item.metadata) && !details && !detailsFailed;
 
+  const missingDescription = textsFailed
+    ? 'Nie udało się wczytać opisu.'
+    : 'Brak opisu dla tego elementu.';
   const description =
     bookData?.description ||
-    item.metadata?.overview ||
-    item.metadata?.description ||
+    texts.description ||
     details?.description ||
-    (isAwaitingBookData ? 'Pobieranie opisu…' : 'Brak opisu dla tego elementu.');
+    (isAwaitingBookData ? 'Pobieranie opisu…' : missingDescription);
 
-  const heroImage = item.metadata?.backdropUrl || item.coverUrl;
+  // Film i serial maja zwykle osobne tlo — do czasu jego poznania nie pokazujemy okladki,
+  // zeby jeden obraz nie podmienial drugiego.
+  const waitsForBackdrop = textsLoading && (item.type === 'MOVIE' || item.type === 'SERIES');
+  const heroImage = texts.backdropUrl || item.coverUrl;
+  // Okladka w pelnym rozmiarze wczytuje sie na wierzchu tej z karty, ktora juz jest pobrana.
+  const heroPreview =
+    heroImage && heroImage === item.coverUrl
+      ? {
+          backgroundImage: `url("${coverUrl(heroImage, 342)}")`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+        }
+      : undefined;
 
   // Gry maja Metascore z RAWG, filmy i seriale z MDBList.
   const metascore: number | undefined =
@@ -389,7 +415,7 @@ export function MediaDetailsDialog({
       <DialogContent className="flex h-[95vh] w-[95vw] flex-col gap-0 overflow-hidden border-zinc-800 bg-zinc-950 p-0 md:h-[80vh] md:w-[80vw] md:max-w-[80vw] md:flex-row">
         <DialogTitle className="sr-only">{item.title}</DialogTitle>
         <div className="relative h-48 w-full shrink-0 overflow-hidden bg-zinc-900 md:h-full md:w-[40%] lg:w-[35%]">
-          {heroImage ? (
+          {waitsForBackdrop ? null : heroImage ? (
             item.type === 'BOOK' ? (
               <>
                 <Image
@@ -414,6 +440,7 @@ export function MediaDetailsDialog({
                 alt={item.title}
                 fill
                 className="object-cover opacity-90 md:opacity-100"
+                style={heroPreview}
                 unoptimized
               />
             )
@@ -616,9 +643,17 @@ export function MediaDetailsDialog({
               <h3 className="flex items-center gap-2 text-lg font-bold text-zinc-200">
                 <AlignLeft className="h-5 w-5 text-emerald-500" /> O tym tytule
               </h3>
-              <p className="max-w-3xl text-base leading-relaxed text-zinc-400 md:text-lg">
-                {description}
-              </p>
+              {textsLoading ? (
+                <div className="max-w-3xl animate-pulse space-y-3 py-2" aria-label="Wczytuję opis">
+                  <div className="h-4 rounded bg-zinc-800" />
+                  <div className="h-4 rounded bg-zinc-800" />
+                  <div className="h-4 w-2/3 rounded bg-zinc-800" />
+                </div>
+              ) : (
+                <p className="max-w-3xl text-base leading-relaxed text-zinc-400 md:text-lg">
+                  {description}
+                </p>
+              )}
             </div>
 
             <MediaFacts type={item.type} details={details} bookData={bookData} />
@@ -714,9 +749,11 @@ export function MediaDetailsDialog({
                             >
                               {season.posterUrl ? (
                                 <Image
+                                  loader={coverLoader}
                                   src={season.posterUrl}
                                   alt={season.name}
                                   fill
+                                  sizes="48px"
                                   className="object-cover"
                                 />
                               ) : (
@@ -776,9 +813,11 @@ export function MediaDetailsDialog({
                         >
                           {actor.photoUrl ? (
                             <Image
+                              loader={coverLoader}
                               src={actor.photoUrl}
                               alt={actor.name}
                               fill
+                              sizes={CAST_PHOTO_SIZES}
                               className="object-cover transition-transform duration-500 group-hover:scale-110"
                             />
                           ) : (
