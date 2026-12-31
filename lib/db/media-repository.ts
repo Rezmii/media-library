@@ -3,6 +3,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { MediaItem, MediaType, Prisma, PrismaClient, Status, Tag } from '@prisma/client';
 
 import { sortTimestamp } from '@/core/activity';
+import type { MediaTexts } from '@/core/types/media';
 
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL!,
@@ -85,6 +86,20 @@ export const mediaRepository = {
       if (item && !result.has(r.key)) result.set(r.key, item);
     });
     return result;
+  },
+
+  // Opis i tlo do okna szczegolow (listy ich nie wysylaja, patrz core/metadata-fields.ts)
+  getTexts: async (id: string): Promise<MediaTexts> => {
+    const item = await db.mediaItem.findUnique({ where: { id }, select: { metadata: true } });
+    const metadata = (item?.metadata ?? {}) as {
+      overview?: string;
+      description?: string;
+      backdropUrl?: string;
+    };
+    return {
+      description: metadata.overview || metadata.description || null,
+      backdropUrl: metadata.backdropUrl || null,
+    };
   },
 
   // Dodawanie nowego elementu

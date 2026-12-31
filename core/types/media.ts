@@ -26,6 +26,12 @@ export interface UnifiedMediaItem {
   libraryItem?: UnifiedMediaItem;
 }
 
+// Dlugie pola z bazy, dociagane po otwarciu okna szczegolow (nie ma ich na listach)
+export interface MediaTexts {
+  description: string | null;
+  backdropUrl: string | null;
+}
+
 export interface UnifiedMediaDetails {
   // Wspólne
   genres?: string[];

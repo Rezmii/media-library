@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 
+import { reorderMediaAction } from '@/actions/media-actions';
 import { AnimatePresence, motion } from 'framer-motion';
 import Fuse from 'fuse.js';
 import { FolderOpen } from 'lucide-react';
@@ -10,23 +11,13 @@ import { toast } from 'sonner';
 import type { OrderEntry } from '@/core/reorder';
 import { UnifiedMediaItem } from '@/core/types/media';
 
-import { MediaCard } from '@/components/domain/media-card';
 import { SearchDialog } from '@/components/domain/search-dialog';
 import { Button } from '@/components/ui/button';
 
-import { reorderMediaAction } from '@/actions/media-actions';
-
 import { DashboardHeader } from './dashboard-header';
-import { DeferredCard, EAGER_CARDS } from './deferred-card';
+import { LibraryGrid } from './library-grid';
 import { LocalSearchBar } from './local-search-bar';
-import { MediaDetailsDialog } from './media-details-dialog';
-import {
-  MediaFilterBar,
-  type SortDir,
-  type SortKey,
-  type StatusValue,
-} from './media-filter-bar';
-import { SortableMediaGrid } from './sortable-media-grid';
+import { MediaFilterBar, type SortDir, type SortKey, type StatusValue } from './media-filter-bar';
 
 interface LibraryViewProps {
   title: string;
@@ -39,6 +30,8 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  // Pole pokazuje litere od razu, lista dogania w tle — szybkie pisanie jej nie blokuje.
+  const deferredQuery = useDeferredValue(searchQuery);
   const [selectedStatuses, setSelectedStatuses] = useState<StatusValue[]>([]);
   const [sortKey, setSortKey] = useState<SortKey>(initialSortKey ?? 'date');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
@@ -78,13 +71,14 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
     () => (overrideState.base === items ? overrideState.map : {}),
     [overrideState, items]
   );
-  const setOrderOverrides = (
-    update: Record<string, number> | ((prev: Record<string, number>) => Record<string, number>)
-  ) =>
-    setOverrideState((prev) => {
-      const current = prev.base === items ? prev.map : {};
-      return { base: items, map: typeof update === 'function' ? update(current) : update };
-    });
+  const setOrderOverrides = useCallback(
+    (update: Record<string, number> | ((prev: Record<string, number>) => Record<string, number>)) =>
+      setOverrideState((prev) => {
+        const current = prev.base === items ? prev.map : {};
+        return { base: items, map: typeof update === 'function' ? update(current) : update };
+      }),
+    [items]
+  );
 
   const effectiveItems = useMemo(
     () =>
@@ -98,20 +92,23 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
     [items, orderOverrides]
   );
 
-  const handleReorder = async (updates: OrderEntry[]) => {
-    const previous = orderOverrides;
-    setOrderOverrides((prev) => {
-      const next = { ...prev };
-      updates.forEach((u) => (next[u.id] = u.ts));
-      return next;
-    });
+  const handleReorder = useCallback(
+    async (updates: OrderEntry[]) => {
+      const previous = orderOverrides;
+      setOrderOverrides((prev) => {
+        const next = { ...prev };
+        updates.forEach((u) => (next[u.id] = u.ts));
+        return next;
+      });
 
-    const res = await reorderMediaAction(updates.map((u) => ({ id: u.id, orderAt: u.ts })));
-    if (!res.success) {
-      setOrderOverrides(previous);
-      toast.error('Nie udało się zapisać kolejności');
-    }
-  };
+      const res = await reorderMediaAction(updates.map((u) => ({ id: u.id, orderAt: u.ts })));
+      if (!res.success) {
+        setOrderOverrides(previous);
+        toast.error('Nie udało się zapisać kolejności');
+      }
+    },
+    [orderOverrides, setOrderOverrides]
+  );
 
   // Wlaczenie "Ulubione" automatycznie przelacza sort na losowy (jak dawniej);
   // wylaczenie przywraca sort sprzed wlaczenia (o ile w miedzyczasie nie zmieniono
@@ -171,7 +168,7 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
     }
 
     // Wyszukiwanie ma wlasna kolejnosc trafnosci (Fuse) — wtedy nie sortujemy.
-    if (searchQuery.trim() !== '') {
+    if (deferredQuery.trim() !== '') {
       const fuse = new Fuse(result, {
         keys: [
           { name: 'title', weight: 2.0 },
@@ -190,14 +187,12 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
         ignoreLocation: true,
       });
 
-      return fuse.search(searchQuery).map((res) => res.item);
+      return fuse.search(deferredQuery).map((res) => res.item);
     }
 
     // Sort losowy: stabilny w obrebie sesji (randomOrder), kierunek bez znaczenia.
     if (sortKey === 'random') {
-      result.sort(
-        (a, b) => (randomOrder[a.externalId] ?? 0) - (randomOrder[b.externalId] ?? 0)
-      );
+      result.sort((a, b) => (randomOrder[a.externalId] ?? 0) - (randomOrder[b.externalId] ?? 0));
       return result;
     }
 
@@ -209,7 +204,9 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
         case 'title':
           return a.title.localeCompare(b.title, 'pl');
         case 'year':
-          return (parseInt(a.releaseDate ?? '', 10) || 0) - (parseInt(b.releaseDate ?? '', 10) || 0);
+          return (
+            (parseInt(a.releaseDate ?? '', 10) || 0) - (parseInt(b.releaseDate ?? '', 10) || 0)
+          );
         case 'length':
           return (Number(a.metadata?.playtime) || 0) - (Number(b.metadata?.playtime) || 0);
         case 'date':
@@ -232,7 +229,7 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
     effectiveItems,
     selectedTags,
     showFavoritesOnly,
-    searchQuery,
+    deferredQuery,
     selectedStatuses,
     sortKey,
     sortDir,
@@ -246,7 +243,7 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
   const sortableEnabled =
     sortKey === 'date' &&
     sortDir === 'desc' &&
-    searchQuery.trim() === '' &&
+    deferredQuery.trim() === '' &&
     filteredItems.length > 1;
 
   // Losowa kolejnosc powstaje dopiero po mount (patrz randomOrder). Do tego czasu nie
@@ -254,11 +251,8 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
   const randomPending =
     sortKey === 'random' && items.length > 0 && Object.keys(randomOrder).length === 0;
 
-  const gridClassName =
-    'grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5';
-
   return (
-    <div className="animate-in fade-in space-y-8 duration-500">
+    <div className="space-y-8">
       <DashboardHeader title={title} count={items.length} icon={icon} />
 
       {/* Użycie nowego komponentu */}
@@ -292,7 +286,8 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
       )}
 
       {/* Pusty stan dla filtrów */}
-      <AnimatePresence mode="wait">
+      {/* initial={false}: przy wejsciu na strone karty sa widoczne od razu, bez wynurzania */}
+      <AnimatePresence mode="wait" initial={false}>
         {randomPending ? null : filteredItems.length === 0 && items.length > 0 ? (
           <motion.div
             key="no-results"
@@ -332,40 +327,13 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
               </Button>
             </SearchDialog>
           </motion.div>
-        ) : sortableEnabled ? (
-          /* SIATKA Z PRZECIAGANIEM (dnd-kit sam animuje przesuwanie, bez framer `layout`) */
-          <motion.div key="sortable" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
-            <SortableMediaGrid
+        ) : (
+          <motion.div key="grid" initial={{ opacity: 0 }} animate={{ opacity: 1 }}>
+            <LibraryGrid
               items={filteredItems}
-              className={gridClassName}
+              sortable={sortableEnabled}
               onReorder={handleReorder}
             />
-          </motion.div>
-        ) : (
-          /* SIATKA Z ANIMACJĄ LAYOUTU */
-          <motion.div
-            key="grid"
-            layout // To sprawia, że kafelki płynnie się przesuwają na nowe pozycje
-            className={gridClassName}
-          >
-            <AnimatePresence>
-              {filteredItems.map((item, index) => (
-                <motion.div
-                  key={item.externalId}
-                  layout // Płynne przesuwanie
-                  initial={{ opacity: 0, scale: 0.9 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.9, transition: { duration: 0.2 } }}
-                  transition={{ type: 'spring', stiffness: 300, damping: 30 }}
-                >
-                  <DeferredCard title={item.title} eager={index < EAGER_CARDS}>
-                    <MediaDetailsDialog item={item}>
-                      <MediaCard item={item} isAdded={true} />
-                    </MediaDetailsDialog>
-                  </DeferredCard>
-                </motion.div>
-              ))}
-            </AnimatePresence>
           </motion.div>
         )}
       </AnimatePresence>

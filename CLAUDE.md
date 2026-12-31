@@ -71,7 +71,7 @@ Każdy plik eksportuje obiekt `<service>Client` z metodami zwracającymi `Unifie
 
 ### Klient (`components/domain/`)
 
-`<LibraryView>` to "use client" hub renderowany przez wszystkie strony list — trzyma stan filtrów (tagi, ulubione, lokalna fraza Fuse.js) i animacje siatki (Framer Motion `layout`). `<MediaDetailsDialog>` lazy-pobiera szczegóły przez `getMediaDetailsAction`. `components/ui/` to shadcn (alias `@/components/ui`).
+`<LibraryView>` to "use client" hub renderowany przez wszystkie strony list — trzyma stan filtrów (tagi, ulubione, lokalna fraza Fuse.js); karty rysuje `<LibraryGrid>`. `<MediaDetailsDialog>` lazy-pobiera szczegóły przez `getMediaDetailsAction`. `components/ui/` to shadcn (alias `@/components/ui`).
 
 ### Model danych
 
@@ -86,6 +86,13 @@ Tag       { id, name (unique), items: MediaItem[] }
 - **Default status w `mediaRepository.create`**: `COMPLETED` dla `MOVIE`, `IN_PROGRESS` dla pozostałych typów (świadoma asymetria — film po obejrzeniu od razu jest "zakończony", reszta nie).
 - `metadata` (Json) trzyma typowo: `externalId`, `releaseDate`, `originalTitle`, `author`, `artist`, `description`, `pageCount`, `publisher`, `completedSeasons` (tablica numerów sezonów dla SERIES) — pola zależą od typu i nie są typowane przez Prisma. Zmiana kształtu = trzeba zaktualizować mapper i konsumentów ręcznie.
 - Tagi są auto-generowane przy `addToLibraryAction` (gatunki, platformy, reżyser + top 5 aktorów, autor książki) — przy edycji tej logiki sprawdź też endpointy w `app/api/admin/sync-*-tags`, które wstecznie dosypują tagi do istniejących rekordów.
+
+### Szybkość — zasady
+
+- **Listy nie wysyłają opisu i tła.** Mapper wycina je przez `core/metadata-fields.ts`; okno szczegółów dociąga je hookiem `useMediaTexts` z `app/api/media/[id]/texts`. Pole `metadata` potrzebne tylko w oknie dopisz tam, a nie czytaj z `item.metadata`.
+- **Okładki mają `loader={coverLoader}` i `sizes`** (`lib/cover-url.ts`): mniejszy rozmiar bierzemy prosto od dostawcy, bez przeróbek Vercela (limit darmowego planu). `images.imageSizes` w `next.config.ts` jest dobrane do szerokości TMDB.
+- **Linki do bibliotek przez `HoverPrefetchLink`**, nie `<Link>` — zwykły pobiera dane wszystkich bibliotek przy każdym wejściu.
+- **Karty powstają przy przewijaniu** (`DeferredCard`), a siatka (`LibraryGrid`, `memo`) nie ma animacji `layout`.
 
 ### Domeny obrazów
 

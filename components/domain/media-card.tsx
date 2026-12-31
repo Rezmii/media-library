@@ -5,13 +5,13 @@ import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 
 import { toggleFavoriteAction } from '@/actions/media-actions';
+import { flagsForType } from '@/config/flags';
 import { Check, Clock, Heart, Loader2, Plus, Star } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { flagsForType } from '@/config/flags';
-
 import { UnifiedMediaItem } from '@/core/types/media';
 
+import { coverLoader } from '@/lib/cover-url';
 import { cn } from '@/lib/utils';
 
 import { Button } from '@/components/ui/button';
@@ -30,6 +30,10 @@ interface MediaCardProps {
 // Szacunkowa szerokość komponentu RatingBadge (Star + cyfra + gap-1) w px.
 // Zaokrąglone w górę żeby uniknąć drgań przy resize.
 const RATING_BADGE_WIDTH = 38;
+
+// Szerokosc karty przy 1-5 kolumnach siatki (strona ma najwyzej 1600 px, stad stala na koncu).
+const CARD_SIZES =
+  '(max-width: 639px) 100vw, (max-width: 1023px) 50vw, (max-width: 1279px) 33vw, (max-width: 1535px) 25vw, 272px';
 
 export function MediaCard({ item, onAdd, isAdded = false }: MediaCardProps) {
   const [isFavorite, setIsFavorite] = useState(item.isFavorite || false);
@@ -123,15 +127,15 @@ export function MediaCard({ item, onAdd, isAdded = false }: MediaCardProps) {
       >
         {item.coverUrl ? (
           <Image
+            loader={coverLoader}
             src={item.coverUrl}
             alt={item.title}
             fill
-            sizes="(max-width: 768px) 50vw, (max-width: 1200px) 33vw, 20vw"
+            sizes={CARD_SIZES}
             className={cn(
               'object-cover transition-transform duration-500 group-hover:scale-105',
               isAbandoned && 'opacity-50 grayscale'
             )}
-            unoptimized
           />
         ) : (
           <div className="flex h-full w-full items-center justify-center bg-zinc-900 font-medium text-zinc-700">

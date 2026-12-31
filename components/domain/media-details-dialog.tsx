@@ -11,6 +11,7 @@ import {
   updateMediaDetailsAction,
   updateStatusAction,
 } from '@/actions/media-actions';
+import { flagsForType } from '@/config/flags';
 import {
   AlignLeft,
   BookOpen,
@@ -33,10 +34,9 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 
-import { flagsForType } from '@/config/flags';
-
 import { UnifiedMediaDetails, UnifiedMediaItem } from '@/core/types/media';
 
+import { coverLoader, coverUrl } from '@/lib/cover-url';
 import { cn } from '@/lib/utils';
 
 import { Button } from '@/components/ui/button';
@@ -55,12 +55,17 @@ import { MediaBadge } from './media-badge';
 import { StarRating } from './star-rating';
 import { StatusSelector } from './status-selector';
 import { TagManager } from './tag-manager';
+import { useMediaTexts } from './use-media-texts';
 
 interface MediaDetailsDialogProps {
   item: UnifiedMediaItem;
   children: React.ReactNode;
   onAdd?: (item: UnifiedMediaItem) => void;
 }
+
+// Zdjecia obsady: 2 kolumny na telefonie, 5 w prawej czesci okna na komputerze (ok. 9vw).
+// Podajemy troche wiecej, zeby zamiast w185 (piksel w piksel, lekko miekkie) szlo w342.
+const CAST_PHOTO_SIZES = '(max-width: 639px) 45vw, (max-width: 767px) 30vw, 11vw';
 
 const getTmdbPersonUrl = (id?: number, name?: string) => {
   if (id) return `https://www.themoviedb.org/person/${id}`;
@@ -196,13 +201,25 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
     return `${minutes}:${Number(seconds) < 10 ? '0' : ''}${seconds}`;
   };
 
+  const { texts, loading: textsLoading, failed: textsFailed } = useMediaTexts(item, open);
   const description =
-    item.metadata?.overview ||
-    item.metadata?.description ||
+    texts.description ||
     details?.description ||
-    'Brak opisu dla tego elementu.';
+    (textsFailed ? 'Nie udało się wczytać opisu.' : 'Brak opisu dla tego elementu.');
 
-  const heroImage = item.metadata?.backdropUrl || item.coverUrl;
+  // Film i serial maja zwykle osobne tlo — do czasu jego poznania nie pokazujemy okladki,
+  // zeby jeden obraz nie podmienial drugiego.
+  const waitsForBackdrop = textsLoading && (item.type === 'MOVIE' || item.type === 'SERIES');
+  const heroImage = texts.backdropUrl || item.coverUrl;
+  // Okladka w pelnym rozmiarze wczytuje sie na wierzchu tej z karty, ktora juz jest pobrana.
+  const heroPreview =
+    heroImage && heroImage === item.coverUrl
+      ? {
+          backgroundImage: `url("${coverUrl(heroImage, 342)}")`,
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+        }
+      : undefined;
 
   const handleRatingChange = async (newRating: number) => {
     setRating(newRating);
@@ -242,8 +259,7 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
   }, [note, savedNote, isSavingNote, noteSaveError, inLibrary]);
 
   const hasSavedUserContent = Boolean(
-    inLibrary &&
-      ((item.rating && item.rating > 0) || (item.note && item.note.trim().length > 0))
+    inLibrary && ((item.rating && item.rating > 0) || (item.note && item.note.trim().length > 0))
   );
 
   // Miejsce sekcji oceny/notatki (gora vs dol) ustalamy raz przy otwarciu. Inaczej
@@ -322,9 +338,7 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
   ) : item.isAdded ? (
     <div className="rounded-xl border border-zinc-800 bg-zinc-900/30 p-6">
       <h3 className="mb-2 text-lg font-bold text-zinc-200">Masz to już w bibliotece</h3>
-      <p className="mb-4 text-zinc-400">
-        Ocenę, notatkę i status zmienisz z poziomu biblioteki.
-      </p>
+      <p className="mb-4 text-zinc-400">Ocenę, notatkę i status zmienisz z poziomu biblioteki.</p>
     </div>
   ) : (
     <div className="rounded-xl border border-zinc-800 bg-zinc-900/30 p-6">
@@ -344,7 +358,7 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
       <DialogContent className="flex h-[95vh] w-[95vw] flex-col gap-0 overflow-hidden border-zinc-800 bg-zinc-950 p-0 md:h-[80vh] md:w-[80vw] md:max-w-[80vw] md:flex-row">
         <DialogTitle className="sr-only">{item.title}</DialogTitle>
         <div className="relative h-48 w-full shrink-0 overflow-hidden bg-zinc-900 md:h-full md:w-[40%] lg:w-[35%]">
-          {heroImage ? (
+          {waitsForBackdrop ? null : heroImage ? (
             item.type === 'BOOK' ? (
               <>
                 <Image
@@ -369,6 +383,7 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
                 alt={item.title}
                 fill
                 className="object-cover opacity-90 md:opacity-100"
+                style={heroPreview}
                 unoptimized
               />
             )
@@ -506,10 +521,7 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
                     </span>
                   )}
                   {item.type === 'GAME' && details?.publisher && (
-                    <span
-                      className="flex items-center gap-2 text-zinc-400"
-                      title="Wydawca"
-                    >
+                    <span className="flex items-center gap-2 text-zinc-400" title="Wydawca">
                       <Building2 className="h-4 w-4" />
                       {details.publisher}
                     </span>
@@ -531,7 +543,9 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
                       itemId={item.externalId}
                       type={item.type}
                       def={def}
-                      initialActive={(item.metadata?.flags as Record<string, boolean>)?.[def.key] === true}
+                      initialActive={
+                        (item.metadata?.flags as Record<string, boolean>)?.[def.key] === true
+                      }
                       mode="chip"
                     />
                   ))}
@@ -571,9 +585,17 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
               <h3 className="flex items-center gap-2 text-lg font-bold text-zinc-200">
                 <AlignLeft className="h-5 w-5 text-emerald-500" /> O tym tytule
               </h3>
-              <p className="max-w-3xl text-base leading-relaxed text-zinc-400 md:text-lg">
-                {description}
-              </p>
+              {textsLoading ? (
+                <div className="max-w-3xl animate-pulse space-y-3 py-2" aria-label="Wczytuję opis">
+                  <div className="h-4 rounded bg-zinc-800" />
+                  <div className="h-4 rounded bg-zinc-800" />
+                  <div className="h-4 w-2/3 rounded bg-zinc-800" />
+                </div>
+              ) : (
+                <p className="max-w-3xl text-base leading-relaxed text-zinc-400 md:text-lg">
+                  {description}
+                </p>
+              )}
             </div>
 
             {item.type === 'ALBUM' && (
@@ -676,9 +698,11 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
                             >
                               {season.posterUrl ? (
                                 <Image
+                                  loader={coverLoader}
                                   src={season.posterUrl}
                                   alt={season.name}
                                   fill
+                                  sizes="48px"
                                   className="object-cover"
                                 />
                               ) : (
@@ -738,9 +762,11 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
                         >
                           {actor.photoUrl ? (
                             <Image
+                              loader={coverLoader}
                               src={actor.photoUrl}
                               alt={actor.name}
                               fill
+                              sizes={CAST_PHOTO_SIZES}
                               className="object-cover transition-transform duration-500 group-hover:scale-110"
                             />
                           ) : (
