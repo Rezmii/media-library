@@ -5,12 +5,13 @@ import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 
 import { toggleFavoriteAction } from '@/actions/media-actions';
-import { Check, Clock, Heart, Loader2, Plus, Star } from 'lucide-react';
+import { Check, Clock, Heart, Loader2, Plus, ScrollText, Star } from 'lucide-react';
 import { toast } from 'sonner';
 
 import { flagsForType } from '@/config/flags';
 
 import { bookFormatOf } from '@/core/book-format';
+import { isSummary } from '@/core/book-summary';
 import { UnifiedMediaItem } from '@/core/types/media';
 
 import { cn } from '@/lib/utils';
@@ -26,6 +27,7 @@ import { StatusSelector } from './status-selector';
 interface MediaCardProps {
   item: UnifiedMediaItem;
   onAdd?: (item: UnifiedMediaItem) => void;
+  onAddSummary?: (item: UnifiedMediaItem) => void; // poboczna opcja, tylko ksiazki
   isAdded?: boolean;
 }
 
@@ -33,7 +35,7 @@ interface MediaCardProps {
 // Zaokrąglone w górę żeby uniknąć drgań przy resize.
 const RATING_BADGE_WIDTH = 38;
 
-export function MediaCard({ item, onAdd, isAdded = false }: MediaCardProps) {
+export function MediaCard({ item, onAdd, onAddSummary, isAdded = false }: MediaCardProps) {
   const [isFavorite, setIsFavorite] = useState(item.isFavorite || false);
 
   // Ta sama pozycja moze byc na ekranie w kilku miejscach — przejmujemy wartosc
@@ -170,6 +172,26 @@ export function MediaCard({ item, onAdd, isAdded = false }: MediaCardProps) {
                 disabled={isAdded}
               >
                 {isAdded ? <Check className="h-6 w-6" /> : <Plus className="h-6 w-6" />}
+              </Button>
+            )}
+            {isAdded && isSummary(item.libraryItem?.metadata) && (
+              <span className="absolute inset-x-3 bottom-3 rounded-md bg-zinc-900 py-1.5 text-center text-sm font-medium text-zinc-200">
+                Masz streszczenie
+              </span>
+            )}
+            {/* Na ekranach dotykowych ta opcja jest w oknie szczegolow */}
+            {onAddSummary && item.type === 'BOOK' && !isAdded && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="absolute inset-x-3 bottom-3 gap-2 border border-zinc-700 bg-zinc-900 text-zinc-200 hover:bg-zinc-800 [@media(hover:none)]:hidden"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAddSummary(item);
+                }}
+              >
+                <ScrollText className="h-4 w-4" aria-hidden="true" />
+                Jako streszczenie
               </Button>
             )}
           </div>

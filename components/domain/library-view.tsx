@@ -33,9 +33,16 @@ interface LibraryViewProps {
   items: UnifiedMediaItem[];
   icon?: React.ReactNode;
   initialSortKey?: SortKey;
+  headerActions?: React.ReactNode;
 }
 
-export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewProps) {
+export function LibraryView({
+  title,
+  items,
+  icon,
+  initialSortKey,
+  headerActions,
+}: LibraryViewProps) {
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
@@ -261,7 +268,7 @@ export function LibraryView({ title, items, icon, initialSortKey }: LibraryViewP
 
   return (
     <div className="animate-in fade-in space-y-8 duration-500">
-      <DashboardHeader title={title} count={items.length} icon={icon} />
+      <DashboardHeader title={title} count={items.length} icon={icon} actions={headerActions} />
 
       {/* Użycie nowego komponentu */}
       {items.length > 0 && (

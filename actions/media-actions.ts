@@ -11,6 +11,7 @@ import {
   isBookFormat,
   withBookFormat,
 } from '@/core/book-format';
+import { toSummaryMetadata } from '@/core/book-summary';
 import { mapDatabaseItemToUnified } from '@/core/mappers/media-mapper';
 import { UnifiedMediaDetails, UnifiedMediaItem } from '@/core/types/media';
 
@@ -171,7 +172,16 @@ export async function searchMediaAction(
   }
 }
 
-export async function addToLibraryAction(item: UnifiedMediaItem) {
+// Nowa ksiazka dostaje domyslny format, streszczenie tylko swoj znacznik.
+function initialMetadata(item: UnifiedMediaItem, asSummary: boolean) {
+  if (item.type !== 'BOOK') return item.metadata;
+  return asSummary
+    ? toSummaryMetadata(item.metadata)
+    : withBookFormat(item.metadata, DEFAULT_BOOK_FORMAT);
+}
+
+// asSummary: tylko dla ksiazek — zapis jako streszczenie (patrz core/book-summary.ts).
+export async function addToLibraryAction(item: UnifiedMediaItem, asSummary = false) {
   try {
     const autoTags: string[] = [];
 
@@ -221,9 +231,7 @@ export async function addToLibraryAction(item: UnifiedMediaItem) {
       type: item.type,
       coverUrl: item.coverUrl ?? undefined,
       metadata: {
-        ...(item.type === 'BOOK'
-          ? withBookFormat(item.metadata, DEFAULT_BOOK_FORMAT)
-          : item.metadata),
+        ...initialMetadata(item, asSummary),
         externalId: item.externalId,
         releaseDate: item.releaseDate,
       },
@@ -420,6 +428,19 @@ export async function toggleFlagAction(id: string, flagKey: string, value: boole
     return { success: true };
   } catch (error) {
     console.error('Błąd zapisu flagi:', error);
+    return { success: false };
+  }
+}
+
+export async function moveSummaryToBooksAction(id: string) {
+  try {
+    const moved = await mediaRepository.moveSummaryToBooks(id);
+    if (!moved) return { success: false };
+
+    revalidatePaths();
+    return { success: true, item: mapDatabaseItemToUnified(moved) };
+  } catch (error) {
+    console.error('Błąd przenoszenia streszczenia do książek:', error);
     return { success: false };
   }
 }

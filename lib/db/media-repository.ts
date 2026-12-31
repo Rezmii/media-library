@@ -4,6 +4,7 @@ import { MediaItem, MediaType, Prisma, PrismaClient, Status, Tag } from '@prisma
 
 import { sortTimestamp } from '@/core/activity';
 import { type BookFormat, type BookMetadata, withBookFormat } from '@/core/book-format';
+import { isSummary, toBookMetadata } from '@/core/book-summary';
 
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL!,
@@ -33,14 +34,24 @@ export type CreateMediaInput = {
 };
 
 export const mediaRepository = {
-  // Pobieranie wszystkich elementów (z opcją filtrowania w przyszłości)
-  getAll: async (type?: MediaType) => {
+  // Streszczenia ksiazek — jedyne miejsce, ktore je zwraca jako liste.
+  getSummaries: async () => {
     const items = await db.mediaItem.findMany({
+      where: { type: 'BOOK', metadata: { path: ['summary'], equals: true } },
+      include: { tags: true },
+    });
+    return items.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+  },
+
+  // Cala biblioteka albo jeden typ. Bez streszczen ksiazek (patrz getSummaries).
+  getAll: async (type?: MediaType) => {
+    const rows = await db.mediaItem.findMany({
       where: type ? { type } : undefined,
       include: {
         tags: true,
       },
     });
+    const items = rows.filter((i) => !isSummary(i.metadata));
 
     // Sortowanie malejaco po sortTimestamp (patrz core/activity.ts):
     // - recznie przeciagnieta pozycja -> orderAt,
@@ -55,7 +66,8 @@ export const mediaRepository = {
     });
   },
 
-  // Klucze `${type}:${externalId}` calej biblioteki do oznaczania "juz masz" w wyszukiwarce.
+  // Klucze `${type}:${externalId}` calej biblioteki (razem ze streszczeniami) do oznaczania
+  // "juz masz" w wyszukiwarce.
   // Same dwie kolumny zamiast getAll() z tagami i calym metadata (~3.5x szybciej).
   getLibraryKeys: async (): Promise<Set<string>> => {
     const rows = await db.$queryRaw<{ type: string; externalId: string }[]>(
@@ -90,7 +102,12 @@ export const mediaRepository = {
 
   // Dodawanie nowego elementu
   create: async (data: CreateMediaInput) => {
-    const defaultStatus = data.type === 'MOVIE' ? Status.COMPLETED : Status.IN_PROGRESS;
+    // Streszczenie nie ma statusu w UI; kolumna jest wymagana, wiec zostaje BACKLOG.
+    const defaultStatus = isSummary(data.metadata)
+      ? Status.BACKLOG
+      : data.type === 'MOVIE'
+        ? Status.COMPLETED
+        : Status.IN_PROGRESS;
     return await db.mediaItem.create({
       data: {
         title: data.title,
@@ -230,6 +247,22 @@ export const mediaRepository = {
     return db.mediaItem.update({
       where: { id },
       data: { metadata },
+    });
+  },
+
+  // Streszczenie -> zwykla ksiazka, jakby dodana teraz (data dodania = dzis, "W trakcie").
+  moveSummaryToBooks: async (id: string) => {
+    const item = await db.mediaItem.findUnique({ where: { id } });
+    if (!item || item.type !== 'BOOK' || !isSummary(item.metadata)) return null;
+
+    return db.mediaItem.update({
+      where: { id },
+      data: {
+        metadata: toBookMetadata(item.metadata as BookMetadata) as Prisma.InputJsonObject,
+        status: Status.IN_PROGRESS,
+        createdAt: new Date(),
+      },
+      include: { tags: true },
     });
   },
 

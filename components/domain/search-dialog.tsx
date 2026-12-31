@@ -9,6 +9,7 @@ import { MediaType } from '@prisma/client';
 import { Loader2, Search } from 'lucide-react';
 import { toast } from 'sonner';
 
+import { isSummary } from '@/core/book-summary';
 import { UnifiedMediaItem } from '@/core/types/media';
 
 import { MediaDetailsDialog } from '@/components/domain/media-details-dialog';
@@ -16,12 +17,14 @@ import { Dialog, DialogContent, DialogTitle, DialogTrigger } from '@/components/
 import { Input } from '@/components/ui/input';
 
 import { MediaCard } from './media-card';
+import { SummaryDetailsDialog } from './summary-details-dialog';
 
 interface SearchDialogProps {
   children: React.ReactNode;
+  addSummaries?: boolean; // widok streszczen: "+" dodaje streszczenie zamiast ksiazki
 }
 
-export function SearchDialog({ children }: SearchDialogProps) {
+export function SearchDialog({ children, addSummaries = false }: SearchDialogProps) {
   const pathname = usePathname();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -72,26 +75,37 @@ export function SearchDialog({ children }: SearchDialogProps) {
     }
   }, [open]);
 
+  // Podpina rekord z bazy pod wynik wyszukiwania (undefined = nie ma go w bibliotece)
+  const setLibraryItem = (item: UnifiedMediaItem, libraryItem: UnifiedMediaItem | undefined) => {
+    setResults((prev) =>
+      prev.map((r) =>
+        r.type === item.type && r.externalId === item.externalId
+          ? { ...r, isAdded: !!libraryItem, libraryItem }
+          : r
+      )
+    );
+  };
+
   // Obsługa dodawania
-  const handleAdd = async (item: UnifiedMediaItem) => {
+  const addItem = async (item: UnifiedMediaItem, asSummary: boolean) => {
     setIsAdding(item.externalId);
-    const result = await addToLibraryAction(item);
+    const result = await addToLibraryAction(item, asSummary);
     setIsAdding(null);
 
     if (result.success) {
       // Lista zostaje — dodana pozycja dostaje znacznik "juz w bibliotece" i swiezy
       // rekord z bazy (modal szczegolow edytuje go od razu)
-      setResults((prev) =>
-        prev.map((r) =>
-          r.type === item.type && r.externalId === item.externalId
-            ? { ...r, isAdded: true, libraryItem: result.item }
-            : r
-        )
-      );
+      setLibraryItem(item, result.item);
 
-      toast.success('Dodano do biblioteki', {
-        description: `"${item.title}" trafiło do Twojej kolekcji.`,
-      });
+      if (asSummary) {
+        toast.success('Dodano streszczenie', {
+          description: `"${item.title}" jest w zakładce Książki, w Streszczeniach.`,
+        });
+      } else {
+        toast.success('Dodano do biblioteki', {
+          description: `"${item.title}" trafiło do Twojej kolekcji.`,
+        });
+      }
     } else {
       toast.error('Błąd', {
         description: 'Nie udało się dodać elementu.',
@@ -99,12 +113,19 @@ export function SearchDialog({ children }: SearchDialogProps) {
     }
   };
 
+  const handleAdd = (item: UnifiedMediaItem) => addItem(item, addSummaries);
+  const handleAddSummary = addSummaries
+    ? undefined
+    : (item: UnifiedMediaItem) => addItem(item, true);
+
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>{children}</DialogTrigger>
       <DialogContent className="flex h-[80vh] flex-col overflow-hidden border-zinc-800 bg-zinc-950 p-0 sm:max-w-5xl">
         <div className="space-y-4 border-b border-zinc-800 p-6">
-          <DialogTitle className="text-xl font-bold">Dodaj do biblioteki</DialogTitle>
+          <DialogTitle className="text-xl font-bold">
+            {addSummaries ? 'Dodaj streszczenie' : 'Dodaj do biblioteki'}
+          </DialogTitle>
           <div className="relative">
             <Search className="absolute top-1/2 left-3 h-5 w-5 -translate-y-1/2 text-zinc-500" />
             <Input
@@ -135,9 +156,29 @@ export function SearchDialog({ children }: SearchDialogProps) {
           <div className="grid grid-cols-2 gap-6 md:grid-cols-3 lg:grid-cols-4">
             {results.map((item) => (
               <div key={`${item.type}-${item.externalId}`} className="relative">
-                <MediaDetailsDialog item={item} onAdd={handleAdd}>
-                  <MediaCard item={item} onAdd={handleAdd} isAdded={item.isAdded || false} />
-                </MediaDetailsDialog>
+                {item.libraryItem && isSummary(item.libraryItem.metadata) ? (
+                  <SummaryDetailsDialog
+                    item={item.libraryItem}
+                    onMoved={(book) => setLibraryItem(item, book)}
+                    onDeleted={() => setLibraryItem(item, undefined)}
+                  >
+                    <MediaCard item={item} isAdded />
+                  </SummaryDetailsDialog>
+                ) : (
+                  <MediaDetailsDialog
+                    item={item}
+                    onAdd={handleAdd}
+                    onAddSummary={handleAddSummary}
+                    addsSummary={addSummaries && item.type === 'BOOK'}
+                  >
+                    <MediaCard
+                      item={item}
+                      onAdd={handleAdd}
+                      onAddSummary={handleAddSummary}
+                      isAdded={item.isAdded || false}
+                    />
+                  </MediaDetailsDialog>
+                )}
                 {isAdding === item.externalId && (
                   <div className="absolute inset-0 z-50 flex items-center justify-center rounded-xl bg-black/60 backdrop-blur-sm">
                     <Loader2 className="h-8 w-8 animate-spin text-emerald-500" />

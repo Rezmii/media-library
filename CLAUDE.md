@@ -86,6 +86,7 @@ Tag       { id, name (unique), items: MediaItem[] }
 - **Default status w `mediaRepository.create`**: `COMPLETED` dla `MOVIE`, `IN_PROGRESS` dla pozostałych typów (świadoma asymetria — film po obejrzeniu od razu jest "zakończony", reszta nie).
 - `metadata` (Json) trzyma typowo: `externalId`, `releaseDate`, `originalTitle`, `author`, `artist`, `description`, `pageCount`, `publisher`, `completedSeasons` (tablica numerów sezonów dla SERIES) — pola zależą od typu i nie są typowane przez Prisma. Zmiana kształtu = trzeba zaktualizować mapper i konsumentów ręcznie.
 - `metadata.flags` trzyma oznaczenia z `config/flags.ts` (np. `inCinema`). Format książki to `physical` albo `ebook`, nigdy oba: zapis tylko przez `setBookFormatAction` (`core/book-format.ts`), brak obu = nieoznaczona. Nowa książka dostaje `ebook` w `addToLibraryAction`.
+- Streszczenie książki to `BOOK` z `metadata.summary: true` (`core/book-summary.ts`). `mediaRepository.getAll` pomija streszczenia, zwraca je tylko `getSummaries`; `getLibraryKeys` i `getByLibraryKeys` je zawierają, bo wyszukiwarka oznacza „masz streszczenie”. Nowe zapytanie, które omija `getAll`, musi je odfiltrować samo.
 - Tagi są auto-generowane przy `addToLibraryAction` (gatunki, platformy, reżyser + top 5 aktorów, autor książki) — przy edycji tej logiki sprawdź też endpointy w `app/api/admin/sync-*-tags`, które wstecznie dosypują tagi do istniejących rekordów.
 
 ### Domeny obrazów

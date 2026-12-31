@@ -11,9 +11,17 @@ interface DashboardHeaderProps {
   title: string;
   count?: number;
   icon?: React.ReactNode;
+  actions?: React.ReactNode; // dodatkowe przyciski obok "Dodaj element"
+  addSummaries?: boolean; // "+" w wyszukiwarce dodaje streszczenia
 }
 
-export function DashboardHeader({ title, count, icon }: DashboardHeaderProps) {
+export function DashboardHeader({
+  title,
+  count,
+  icon,
+  actions,
+  addSummaries = false,
+}: DashboardHeaderProps) {
   return (
     <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-center">
       <div className="flex items-center gap-4">
@@ -32,12 +40,15 @@ export function DashboardHeader({ title, count, icon }: DashboardHeaderProps) {
         </div>
       </div>
 
-      <SearchDialog>
-        <Button size="lg" className="gap-2 px-6 text-base">
-          <Plus className="h-5 w-5" />
-          Dodaj element
-        </Button>
-      </SearchDialog>
+      <div className="flex flex-wrap items-center gap-3">
+        {actions}
+        <SearchDialog addSummaries={addSummaries}>
+          <Button size="lg" className="gap-2 px-6 text-base">
+            <Plus className="h-5 w-5" />
+            {addSummaries ? 'Dodaj streszczenie' : 'Dodaj element'}
+          </Button>
+        </SearchDialog>
+      </div>
     </div>
   );
 }

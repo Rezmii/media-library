@@ -24,6 +24,7 @@ import { Button } from '@/components/ui/button';
 interface DeleteMediaButtonProps {
   id: string;
   title: string;
+  isSummary?: boolean; // streszczenie nie ma oceny ani notatki
   className?: string;
   size?: 'default' | 'sm' | 'lg' | 'icon';
   onSuccess?: () => void;
@@ -32,6 +33,7 @@ interface DeleteMediaButtonProps {
 export function DeleteMediaButton({
   id,
   title,
+  isSummary = false,
   className,
   size = 'icon',
   onSuccess,
@@ -47,7 +49,7 @@ export function DeleteMediaButton({
 
     if (result.success) {
       toast.success('Element usunięty', {
-        description: `Usunięto "${title}" z biblioteki.`,
+        description: `Usunięto "${title}" ${isSummary ? 'ze streszczeń' : 'z biblioteki'}.`,
       });
       if (onSuccess) onSuccess();
     } else {
@@ -71,6 +73,7 @@ export function DeleteMediaButton({
           ) : (
             <Trash2 className="h-4 w-4" />
           )}
+          {isSummary && 'Usuń'}
         </Button>
       </AlertDialogTrigger>
 
@@ -78,8 +81,9 @@ export function DeleteMediaButton({
         <AlertDialogHeader>
           <AlertDialogTitle>Czy na pewno usunąć?</AlertDialogTitle>
           <AlertDialogDescription>
-            Trwale usuniesz "{title}" ze swojej biblioteki. Twoje notatki i ocena również zostaną
-            usunięte.
+            {isSummary
+              ? `Trwale usuniesz "${title}" ze streszczeń.`
+              : `Trwale usuniesz "${title}" ze swojej biblioteki. Twoje notatki i ocena również zostaną usunięte.`}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

@@ -28,6 +28,7 @@ import {
   Loader2,
   Package,
   Plus,
+  ScrollText,
   Tv,
   Users,
 } from 'lucide-react';
@@ -62,6 +63,8 @@ interface MediaDetailsDialogProps {
   item: UnifiedMediaItem;
   children: React.ReactNode;
   onAdd?: (item: UnifiedMediaItem) => void;
+  onAddSummary?: (item: UnifiedMediaItem) => void; // poboczna opcja, tylko ksiazki
+  addsSummary?: boolean; // onAdd dodaje streszczenie (wyszukiwarka w widoku streszczen)
 }
 
 const getTmdbPersonUrl = (id?: number, name?: string) => {
@@ -71,7 +74,13 @@ const getTmdbPersonUrl = (id?: number, name?: string) => {
   return '#';
 };
 
-export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDetailsDialogProps) {
+export function MediaDetailsDialog({
+  item: rawItem,
+  children,
+  onAdd,
+  onAddSummary,
+  addsSummary = false,
+}: MediaDetailsDialogProps) {
   // Pozycja dodana z tego modala (fallback bez onAdd, np. DLC) — od tej chwili modal
   // pracuje na rekordzie z bazy.
   const [justAddedItem, setJustAddedItem] = useState<UnifiedMediaItem | null>(null);
@@ -341,7 +350,9 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
     <div className="rounded-xl border border-zinc-800 bg-zinc-900/30 p-6">
       <h3 className="mb-2 text-lg font-bold text-zinc-200">Nie masz tego w bibliotece</h3>
       <p className="mb-4 text-zinc-400">
-        Dodaj ten tytuł, aby móc śledzić postępy, wystawiać oceny i pisać notatki.
+        {addsSummary
+          ? 'Streszczenie nie ma statusu, oceny ani notatki.'
+          : 'Dodaj ten tytuł, aby móc śledzić postępy, wystawiać oceny i pisać notatki.'}
       </p>
     </div>
   );
@@ -907,7 +918,21 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
               </Button>
             </div>
           ) : (
-            <div className="flex justify-end gap-2 border-t border-zinc-800 bg-zinc-950/80 p-6 backdrop-blur-sm">
+            <div className="flex flex-wrap justify-end gap-2 border-t border-zinc-800 bg-zinc-950/80 p-6 backdrop-blur-sm">
+              {onAddSummary && item.type === 'BOOK' && (
+                <Button
+                  onClick={() => {
+                    onAddSummary(item);
+                    setOpen(false);
+                  }}
+                  size="lg"
+                  variant="outline"
+                  className="gap-2 border-zinc-700 text-base text-zinc-300"
+                >
+                  <ScrollText className="h-5 w-5" aria-hidden="true" />
+                  Jako streszczenie
+                </Button>
+              )}
               <Button
                 onClick={handleAddFromModal}
                 disabled={isSaving}
@@ -915,7 +940,7 @@ export function MediaDetailsDialog({ item: rawItem, children, onAdd }: MediaDeta
                 className="gap-2 bg-white px-8 text-base font-semibold text-black hover:bg-zinc-200"
               >
                 <Plus className="h-5 w-5" />
-                {isSaving ? 'Dodawanie...' : 'Dodaj do biblioteki'}
+                {isSaving ? 'Dodawanie...' : addsSummary ? 'Dodaj streszczenie' : 'Dodaj do biblioteki'}
               </Button>
             </div>
           )}

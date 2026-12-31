@@ -1,15 +1,30 @@
-import { BookOpen } from 'lucide-react';
-
+import { yearMonthInAppZone } from '@/core/dates';
 import { mapDatabaseItemToUnified } from '@/core/mappers/media-mapper';
 
 import { mediaRepository } from '@/lib/db/media-repository';
 
-import { LibraryView } from '@/components/domain/library-view';
+import { BooksView } from '@/components/domain/books-view';
 
 export default async function BooksPage() {
-  const dbItems = await mediaRepository.getAll('BOOK');
+  const [books, summaries] = await Promise.all([
+    mediaRepository.getAll('BOOK'),
+    mediaRepository.getSummaries(),
+  ]);
 
-  const items = dbItems.map(mapDatabaseItemToUnified);
+  const now = yearMonthInAppZone(new Date());
+  const added = summaries.map((s) => yearMonthInAppZone(s.createdAt));
+  const thisYear = added.filter((d) => d.year === now.year);
 
-  return <LibraryView title="Książki" items={items} icon={<BookOpen className="h-8 w-8" />} />;
+  return (
+    <BooksView
+      books={books.map(mapDatabaseItemToUnified)}
+      summaries={summaries.map(mapDatabaseItemToUnified)}
+      summaryCounts={{
+        total: summaries.length,
+        thisYear: thisYear.length,
+        thisMonth: thisYear.filter((d) => d.month === now.month).length,
+        year: now.year,
+      }}
+    />
+  );
 }
