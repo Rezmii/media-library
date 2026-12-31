@@ -1,6 +1,7 @@
 import { MediaItem, Tag } from '@prisma/client';
 
 import { yearMonthInAppZone } from '@/core/dates';
+import { IMPORT_ENDED_AT, completionDate } from '@/core/diary';
 
 type DbItem = MediaItem & { tags?: Tag[] };
 
@@ -12,28 +13,36 @@ export interface MiniItem {
   type: string;
 }
 
-export interface LibraryStats {
-  year: number;
+export interface RatingGroup {
+  stars: number;
+  count: number;
+  types: { type: string; items: MiniItem[] }[]; // tylko niepuste, w stalej kolejnosci
+}
 
+export interface LibraryStats {
   total: number;
   perType: { type: string; count: number }[];
   perStatus: { status: string; count: number }[];
 
   completedTotal: number;
-  completedThisYear: number;
 
   ratedCount: number;
   avgRating: number | null;
-  ratingHistogram: { stars: number; count: number }[]; // 1..5
+  ratingGroups: RatingGroup[]; // od 5 do 1
 
   topTags: { tag: string; count: number }[];
 
   totalGameHours: number;
   totalBookPages: number;
-  gameHoursThisYear: number;
-  bookPagesThisYear: number;
+}
 
-  topRatedThisYear: MiniItem[];
+export interface YearStats {
+  year: number;
+  completed: number;
+  gameHours: number;
+  bookPages: number;
+  topRated: MiniItem[]; // ukonczone z ocena 4-5, od najwyzszej
+  favorites: MiniItem[]; // od najnowszych
 }
 
 const TYPE_ORDER = ['GAME', 'MOVIE', 'SERIES', 'BOOK', 'ALBUM'];
@@ -43,27 +52,47 @@ function meta(item: DbItem): Record<string, unknown> {
   return (item.metadata as Record<string, unknown>) || {};
 }
 
+function toMiniItem(item: DbItem): MiniItem {
+  return {
+    id: item.id,
+    title: item.title,
+    coverUrl: item.coverUrl,
+    rating: item.rating || null, // 0 = brak oceny
+    type: item.type,
+  };
+}
+
+// Data, wedlug ktorej ulubiona pozycja nalezy do roku: ukonczenie, a dla pozycji
+// w trakcie — dodanie. Null dla historii wpisanej hurtem (prawdziwy rok nieznany).
+function favoriteDate(item: DbItem): Date | null {
+  if (!item.isFavorite) return null;
+  const date = item.status === 'IN_PROGRESS' ? item.createdAt : completionDate(item);
+  return date && date >= IMPORT_ENDED_AT ? date : null;
+}
+
 function num(value: unknown): number {
   const n = Number(value);
   return Number.isFinite(n) ? n : 0;
 }
 
-export function computeLibraryStats(items: DbItem[], currentYear: number): LibraryStats {
+function gameHours(item: DbItem): number {
+  return item.type === 'GAME' ? num(meta(item).playtime) : 0;
+}
+
+function bookPages(item: DbItem): number {
+  return item.type === 'BOOK' ? num(meta(item).pageCount) : 0;
+}
+
+export function computeLibraryStats(items: DbItem[]): LibraryStats {
   const perTypeMap: Record<string, number> = {};
   const perStatusMap: Record<string, number> = {};
   const tagCounts: Record<string, number> = {};
-  const ratingCounts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+  const rated: DbItem[] = [];
 
-  let ratedCount = 0;
   let ratingSum = 0;
   let completedTotal = 0;
-  let completedThisYear = 0;
   let totalGameHours = 0;
   let totalBookPages = 0;
-  let gameHoursThisYear = 0;
-  let bookPagesThisYear = 0;
-
-  const completedThisYearItems: DbItem[] = [];
 
   for (const item of items) {
     perTypeMap[item.type] = (perTypeMap[item.type] || 0) + 1;
@@ -74,30 +103,13 @@ export function computeLibraryStats(items: DbItem[], currentYear: number): Libra
     });
 
     if (typeof item.rating === 'number' && item.rating >= 1 && item.rating <= 5) {
-      ratingCounts[item.rating] += 1;
-      ratedCount += 1;
+      rated.push(item);
       ratingSum += item.rating;
     }
 
-    const m = meta(item);
-    const playtime = item.type === 'GAME' ? num(m.playtime) : 0;
-    const pages = item.type === 'BOOK' ? num(m.pageCount) : 0;
-    totalGameHours += playtime;
-    totalBookPages += pages;
-
-    const isCompleted = item.status === 'COMPLETED';
-    const completedInYear =
-      isCompleted &&
-      !!item.completedAt &&
-      yearMonthInAppZone(item.completedAt).year === currentYear;
-
-    if (isCompleted) completedTotal += 1;
-    if (completedInYear) {
-      completedThisYear += 1;
-      gameHoursThisYear += playtime;
-      bookPagesThisYear += pages;
-      completedThisYearItems.push(item);
-    }
+    totalGameHours += gameHours(item);
+    totalBookPages += bookPages(item);
+    if (item.status === 'COMPLETED') completedTotal += 1;
   }
 
   const perType = TYPE_ORDER.filter((t) => perTypeMap[t]).map((type) => ({
@@ -115,41 +127,72 @@ export function computeLibraryStats(items: DbItem[], currentYear: number): Libra
     .sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag))
     .slice(0, 12);
 
-  const ratingHistogram = [1, 2, 3, 4, 5].map((stars) => ({ stars, count: ratingCounts[stars] }));
-
-  const topRatedThisYear: MiniItem[] = completedThisYearItems
-    .filter((i) => typeof i.rating === 'number' && i.rating >= 4)
-    .sort((a, b) => {
-      const r = (b.rating ?? 0) - (a.rating ?? 0);
-      if (r !== 0) return r;
-      return (b.completedAt?.getTime() ?? 0) - (a.completedAt?.getTime() ?? 0);
-    })
-    .slice(0, 10)
-    .map((i) => ({
-      id: i.id,
-      title: i.title,
-      coverUrl: i.coverUrl,
-      rating: i.rating,
-      type: i.type,
-    }));
+  const ratingGroups = [5, 4, 3, 2, 1].map((stars) => {
+    const matching = rated.filter((item) => item.rating === stars);
+    const types = TYPE_ORDER.map((type) => ({
+      type,
+      items: matching.filter((item) => item.type === type).map(toMiniItem),
+    })).filter(({ items }) => items.length > 0);
+    return { stars, count: matching.length, types };
+  });
 
   return {
-    year: currentYear,
     total: items.length,
     perType,
     perStatus,
     completedTotal,
-    completedThisYear,
-    ratedCount,
-    avgRating: ratedCount > 0 ? ratingSum / ratedCount : null,
-    ratingHistogram,
+    ratedCount: rated.length,
+    avgRating: rated.length > 0 ? ratingSum / rated.length : null,
+    ratingGroups,
     topTags,
     totalGameHours,
     totalBookPages,
-    gameHoursThisYear,
-    bookPagesThisYear,
-    topRatedThisYear,
   };
+}
+
+function computeYearStats(items: DbItem[], year: number): YearStats {
+  const completed = items
+    .flatMap((item) => {
+      const completedOn = completionDate(item);
+      return completedOn && yearMonthInAppZone(completedOn).year === year
+        ? [{ item, completedOn }]
+        : [];
+    })
+    .sort((a, b) => b.completedOn.getTime() - a.completedOn.getTime());
+
+  const topRated = completed
+    .filter(({ item }) => (item.rating ?? 0) >= 4)
+    .sort((a, b) => b.item.rating! - a.item.rating!); // przy tej samej ocenie: od najnowszych
+
+  // Ukonczone w tym roku oraz wciaz trwajace, dodane do konca tego roku
+  const favorites = items
+    .flatMap((item) => {
+      const date = favoriteDate(item);
+      if (!date) return [];
+      const dateYear = yearMonthInAppZone(date).year;
+      const belongs = item.status === 'IN_PROGRESS' ? dateYear <= year : dateYear === year;
+      return belongs ? [{ item, date }] : [];
+    })
+    .sort((a, b) => b.date.getTime() - a.date.getTime());
+
+  return {
+    year,
+    completed: completed.length,
+    gameHours: completed.reduce((sum, { item }) => sum + gameHours(item), 0),
+    bookPages: completed.reduce((sum, { item }) => sum + bookPages(item), 0),
+    topRated: topRated.map(({ item }) => toMiniItem(item)),
+    favorites: favorites.map(({ item }) => toMiniItem(item)),
+  };
+}
+
+// Biezacy rok (nawet pusty) i wszystkie wczesniejsze z ukonczonymi pozycjami, od najnowszego
+export function computeYearsStats(items: DbItem[], now: Date): YearStats[] {
+  const years = new Set([yearMonthInAppZone(now).year]);
+  for (const item of items) {
+    const completedOn = completionDate(item);
+    if (completedOn) years.add(yearMonthInAppZone(completedOn).year);
+  }
+  return [...years].sort((a, b) => b - a).map((year) => computeYearStats(items, year));
 }
 
 // --- Pomocnicze etykiety (PL) ---

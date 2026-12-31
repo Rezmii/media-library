@@ -130,7 +130,8 @@ export const mediaRepository = {
 
   // Zmiana statusu. Przy przejsciu na COMPLETED ustawiamy completedAt=now() i
   // czyscimy reczna pozycje (orderAt), wiec element wskakuje na gore. Cofniecie
-  // statusu z COMPLETED czysci completedAt. createdAt NIE jest ruszany.
+  // statusu z COMPLETED czysci completedAt. Tak samo abandonedAt przy ABANDONED.
+  // createdAt NIE jest ruszany.
   updateStatus: async (id: string, status: Status) => {
     const completed = status === 'COMPLETED';
     return await db.mediaItem.update({
@@ -138,6 +139,7 @@ export const mediaRepository = {
       data: {
         status,
         completedAt: completed ? new Date() : null,
+        abandonedAt: status === 'ABANDONED' ? new Date() : null,
         ...(completed && { orderAt: null }),
       },
     });
