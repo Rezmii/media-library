@@ -13,14 +13,7 @@ import {
 import { flagsForType } from '@/config/flags';
 import {
   AlignLeft,
-  BookOpen,
-  Calendar,
-  CalendarCheck,
-  CalendarPlus,
   Check,
-  Clock,
-  Disc,
-  ExternalLink,
   Images,
   ListMusic,
   Loader2,
@@ -48,10 +41,11 @@ import { BookFormatControl } from './book-format-control';
 import { DeleteMediaButton } from './delete-media-button';
 import { DetailsLoadError } from './details-load-error';
 import { FactList } from './details/fact-list';
+import { LibraryDate } from './details/library-date';
 import { MediaFacts } from './details/media-facts';
 import { RelatedTitles } from './details/related-titles';
-import { ScoreBadge } from './details/score-badge';
-import { TrailerLink } from './details/trailer-link';
+import { TitleLink } from './details/title-link';
+import { TitleStats } from './details/title-stats';
 import { WhereToWatch } from './details/where-to-watch';
 import { FlagControl } from './flag-control';
 import { MediaBadge } from './media-badge';
@@ -139,10 +133,6 @@ export function MediaDetailsDialog({
   const [isLoadingDetails, setIsLoadingDetails] = useState(false);
   const [detailsFailed, setDetailsFailed] = useState(false);
   const [detailsRetry, setDetailsRetry] = useState(0);
-
-  // Toggle daty w naglowku: domyslnie data ukonczenia (jesli jest), po kliknieciu
-  // data dodania. Reset przy kazdym otwarciu modala.
-  const [showAddedDate, setShowAddedDate] = useState(false);
 
   const [completedSeasons, setCompletedSeasons] = useState<number[]>(
     (item.metadata?.completedSeasons as number[]) || []
@@ -265,9 +255,12 @@ export function MediaDetailsDialog({
         }
       : undefined;
 
-  // Gry maja Metascore z RAWG, filmy i seriale z MDBList.
-  const metascore: number | undefined =
-    item.metadata?.metacritic || details?.criticScores?.metacritic;
+  const creator: string | undefined =
+    item.type === 'BOOK'
+      ? item.metadata.author
+      : item.type === 'ALBUM'
+        ? item.metadata.artist
+        : undefined;
 
   const handleRatingChange = async (newRating: number) => {
     setRating(newRating);
@@ -319,7 +312,6 @@ export function MediaDetailsDialog({
   const handleOpenChange = (nextOpen: boolean) => {
     if (nextOpen) {
       setUserSectionOnTop(hasSavedUserContent);
-      setShowAddedDate(false);
     } else if (inLibrary && note !== savedNote && !isSavingNote) {
       saveNote(note);
     }
@@ -354,7 +346,7 @@ export function MediaDetailsDialog({
     <div className="space-y-6 rounded-2xl border border-zinc-800/50 bg-zinc-900/40 p-6 shadow-sm">
       <div className="grid gap-8 md:grid-cols-2">
         <div className="space-y-3">
-          <label className="text-xs font-bold tracking-wider text-zinc-500 uppercase">
+          <label className="block text-xs font-bold tracking-wider text-zinc-500 uppercase">
             Twoja Ocena
           </label>
           <div className="origin-left scale-110">
@@ -452,176 +444,54 @@ export function MediaDetailsDialog({
           <div className="custom-scrollbar flex-1 space-y-8 overflow-y-auto p-6 md:p-10">
             {/* 1. Header */}
             <div className="space-y-6">
-              <div className="flex items-start justify-between">
-                {/* Badge i Status */}
-                <div className="flex items-center gap-3">
-                  <MediaBadge type={item.type} className="px-3 py-1 text-sm" />
-                  {inLibrary && (
-                    <StatusSelector id={item.externalId} currentStatus={item.status || 'BACKLOG'} />
-                  )}
-                </div>
+              {/* Twoje dane: status, data i oznaczenia */}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-2 md:gap-x-3 md:pr-6">
+                <MediaBadge type={item.type} className="h-8 px-3 text-sm" />
+                {inLibrary && (
+                  <>
+                    <StatusSelector
+                      id={item.externalId}
+                      currentStatus={item.status || 'BACKLOG'}
+                      className="h-8 px-3 text-sm"
+                    />
+                    <LibraryDate item={item} />
+                    {item.type === 'BOOK' ? (
+                      <BookFormatControl
+                        key={item.externalId}
+                        itemId={item.externalId}
+                        initialFormat={bookFormat}
+                        mode="chip"
+                        onSaved={(format) => setSavedFormat({ metadata: item.metadata, format })}
+                      />
+                    ) : (
+                      flagsForType(item.type).map((def) => (
+                        <FlagControl
+                          key={def.key}
+                          itemId={item.externalId}
+                          type={item.type}
+                          def={def}
+                          initialActive={
+                            (item.metadata?.flags as Record<string, boolean>)?.[def.key] === true
+                          }
+                          mode="chip"
+                        />
+                      ))
+                    )}
+                  </>
+                )}
               </div>
 
-              <div>
-                <h2 className="mb-3 text-3xl leading-tight font-black tracking-tight text-zinc-100 md:text-5xl">
+              <div className="space-y-2">
+                <h2 className="text-3xl leading-tight font-black tracking-tight text-zinc-100 md:text-5xl">
                   {item.title}
                 </h2>
-
+                {creator && <p className="text-lg font-medium text-zinc-300">{creator}</p>}
                 {item.metadata.originalTitle && item.metadata.originalTitle !== item.title && (
-                  <p className="mb-3 text-lg text-zinc-500 italic">{item.metadata.originalTitle}</p>
+                  <p className="text-lg text-zinc-400 italic">{item.metadata.originalTitle}</p>
                 )}
-
-                <div className="flex flex-wrap items-center gap-4 text-base text-zinc-400">
-                  {item.releaseDate && (
-                    <span
-                      className="flex items-center gap-2 rounded-md border border-zinc-800 bg-zinc-900/50 px-3 py-1"
-                      title="Data premiery"
-                    >
-                      <Calendar className="h-4 w-4 text-zinc-400" />
-                      {details?.fullReleaseDate ?? item.releaseDate}
-                    </span>
-                  )}
-
-                  {inLibrary &&
-                    (item.completedAt || item.addedAt) &&
-                    (() => {
-                      const hasBoth = !!item.completedAt && !!item.addedAt;
-                      // Domyslnie data ukonczenia; po kliknieciu data dodania.
-                      const showCompleted = !!item.completedAt && !showAddedDate;
-                      const label = showCompleted ? 'Ukończono' : 'Dodano';
-                      const value = showCompleted ? item.completedAt : item.addedAt;
-                      const Icon = showCompleted ? CalendarCheck : CalendarPlus;
-
-                      return (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            if (hasBoth) setShowAddedDate((v) => !v);
-                          }}
-                          title={
-                            hasBoth
-                              ? 'Kliknij, aby przełączyć datę dodania / ukończenia'
-                              : `Data ${showCompleted ? 'ukończenia' : 'dodania'}`
-                          }
-                          className={cn(
-                            'flex items-center gap-2 rounded-md border border-emerald-900/30 bg-emerald-950/30 px-3 py-1 text-emerald-200/80 transition-colors',
-                            hasBoth &&
-                              'cursor-pointer hover:border-emerald-700/50 hover:bg-emerald-900/30'
-                          )}
-                        >
-                          <Icon className="h-4 w-4 text-emerald-500" />
-                          <span className="text-xs font-semibold tracking-wider uppercase opacity-70">
-                            {label}:
-                          </span>
-                          {value}
-                        </button>
-                      );
-                    })()}
-                  {Number(item.metadata.tmdbRating) > 0 && (
-                    <ScoreBadge
-                      label="TMDB"
-                      value={item.metadata.tmdbRating}
-                      score={Number(item.metadata.tmdbRating) * 10}
-                    />
-                  )}
-
-                  {(item.metadata.googleRating || item.metadata.openLibraryRating) && (
-                    <span className="flex items-center gap-1 rounded border border-zinc-700 bg-zinc-800 px-2 py-1 font-bold text-zinc-200">
-                      <span className="text-md text-zinc-300">
-                        {item.metadata.openLibraryRating || item.metadata.googleRating}
-                      </span>
-                      <span className="text-xs text-zinc-500">/5</span>
-                    </span>
-                  )}
-
-                  {/* Liczba stron */}
-                  {pageCount > 0 && (
-                    <span className="flex items-center gap-2 text-zinc-400">
-                      <BookOpen className="h-4 w-4" />
-                      {pageCount} str.
-                    </span>
-                  )}
-
-                  {item.metadata.totalTracks && (
-                    <span className="flex items-center gap-2 text-zinc-400">
-                      <Disc className="h-4 w-4" />
-                      {item.metadata.totalTracks} utw.
-                    </span>
-                  )}
-
-                  {details?.criticScores?.rottenTomatoes && (
-                    <ScoreBadge
-                      label="Rotten Tomatoes"
-                      value={`${details.criticScores.rottenTomatoes}%`}
-                      score={details.criticScores.rottenTomatoes}
-                    />
-                  )}
-                  {metascore && (
-                    <ScoreBadge label="Metascore" value={String(metascore)} score={metascore} />
-                  )}
-                  {item.metadata.playtime > 0 && (
-                    <span className="flex items-center gap-2 text-zinc-400">
-                      <Clock className="h-4 w-4" />
-                      {item.metadata.playtime}h
-                    </span>
-                  )}
-                  <span className="font-medium text-zinc-300">
-                    {item.type === 'GAME' && (item.metadata.platforms as string[])?.join(', ')}
-                    {item.type === 'BOOK' && item.metadata.author}
-                    {item.type === 'ALBUM' && item.metadata.artist}
-                  </span>
-                </div>
               </div>
 
-              <TrailerLink item={item} trailerUrl={details?.trailerUrl} />
-
-              {/* Niestandardowe kategorie (flagi) — klik przelacza */}
-              {inLibrary && flagsForType(item.type).length > 0 && (
-                <div className="flex flex-wrap items-center gap-2">
-                  {item.type === 'BOOK' ? (
-                    <BookFormatControl
-                      key={item.externalId}
-                      itemId={item.externalId}
-                      initialFormat={bookFormat}
-                      mode="chip"
-                      onSaved={(format) => setSavedFormat({ metadata: item.metadata, format })}
-                    />
-                  ) : (
-                    flagsForType(item.type).map((def) => (
-                      <FlagControl
-                        key={def.key}
-                        itemId={item.externalId}
-                        type={item.type}
-                        def={def}
-                        initialActive={
-                          (item.metadata?.flags as Record<string, boolean>)?.[def.key] === true
-                        }
-                        mode="chip"
-                      />
-                    ))
-                  )}
-                </div>
-              )}
-
-              {item.type === 'ALBUM' && (
-                <div className="mt-6 space-y-4">
-                  {/* Link do Spotify */}
-                  {item.metadata.spotifyUrl && (
-                    <div className="pt-2">
-                      <a
-                        href={item.metadata.spotifyUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-2 font-semibold text-[#1DB954] transition-colors hover:text-[#1ed760]"
-                      >
-                        <ExternalLink className="h-4 w-4" />
-                        Otwórz w Spotify
-                      </a>
-                    </div>
-                  )}
-                </div>
-              )}
+              <TitleStats item={item} details={details} pageCount={pageCount} />
             </div>
 
             {userSectionOnTop && (
@@ -650,11 +520,9 @@ export function MediaDetailsDialog({
               )}
             </div>
 
-            <MediaFacts type={item.type} details={details} bookData={bookData} />
+            <MediaFacts item={item} details={details} bookData={bookData} />
 
             {inLibrary && !userSectionOnTop && userSectionContent}
-
-            {details?.watch && <WhereToWatch watch={details.watch} />}
 
             {details?.related && (
               <RelatedTitles
@@ -836,6 +704,8 @@ export function MediaDetailsDialog({
               </div>
             )}
 
+            {details?.watch && <WhereToWatch watch={details.watch} />}
+
             {/* DLC i wydania (gry) */}
             {item.type === 'GAME' && details?.additions && details.additions.length > 0 && (
               <div className="mt-8">
@@ -937,53 +807,55 @@ export function MediaDetailsDialog({
             )}
           </div>
 
-          {inLibrary ? (
-            <div className="flex justify-end gap-2 border-t border-zinc-800 bg-zinc-950/80 p-6 backdrop-blur-sm">
-              <DeleteMediaButton
-                id={item.externalId}
-                title={item.title}
-                size="lg"
-                onSuccess={() => setOpen(false)}
-                className="text-zinc-500 hover:bg-red-950/30 hover:text-red-400"
-              />
-            </div>
-          ) : item.isAdded ? (
-            <div className="flex justify-end gap-2 border-t border-zinc-800 bg-zinc-950/80 p-6 backdrop-blur-sm">
-              <Button disabled size="lg" variant="secondary" className="gap-2 px-8 text-base">
-                <Check className="h-5 w-5" />W bibliotece
-              </Button>
-            </div>
-          ) : (
-            <div className="flex flex-wrap justify-end gap-2 border-t border-zinc-800 bg-zinc-950/80 p-6 backdrop-blur-sm">
-              {onAddSummary && item.type === 'BOOK' && (
-                <Button
-                  onClick={() => {
-                    onAddSummary(item);
-                    setOpen(false);
-                  }}
+          <div className="flex flex-wrap items-center gap-2 border-t border-zinc-800 bg-zinc-950/80 px-6 py-4 backdrop-blur-sm md:px-10">
+            <TitleLink item={item} trailerUrl={details?.trailerUrl} />
+
+            <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+              {inLibrary ? (
+                <DeleteMediaButton
+                  id={item.externalId}
+                  title={item.title}
                   size="lg"
-                  variant="outline"
-                  className="gap-2 border-zinc-700 text-base text-zinc-300"
-                >
-                  <ScrollText className="h-5 w-5" aria-hidden="true" />
-                  Jako streszczenie
+                  onSuccess={() => setOpen(false)}
+                  className="text-zinc-500 hover:bg-red-950/30 hover:text-red-400"
+                />
+              ) : item.isAdded ? (
+                <Button disabled size="lg" variant="secondary" className="gap-2 px-8 text-base">
+                  <Check className="h-5 w-5" />W bibliotece
                 </Button>
+              ) : (
+                <>
+                  {onAddSummary && item.type === 'BOOK' && (
+                    <Button
+                      onClick={() => {
+                        onAddSummary(item);
+                        setOpen(false);
+                      }}
+                      size="lg"
+                      variant="outline"
+                      className="gap-2 border-zinc-700 text-base text-zinc-300"
+                    >
+                      <ScrollText className="h-5 w-5" aria-hidden="true" />
+                      Jako streszczenie
+                    </Button>
+                  )}
+                  <Button
+                    onClick={handleAddFromModal}
+                    disabled={isSaving}
+                    size="lg"
+                    className="gap-2 bg-white px-8 text-base font-semibold text-black hover:bg-zinc-200"
+                  >
+                    <Plus className="h-5 w-5" />
+                    {isSaving
+                      ? 'Dodawanie...'
+                      : addsSummary
+                        ? 'Dodaj streszczenie'
+                        : 'Dodaj do biblioteki'}
+                  </Button>
+                </>
               )}
-              <Button
-                onClick={handleAddFromModal}
-                disabled={isSaving}
-                size="lg"
-                className="gap-2 bg-white px-8 text-base font-semibold text-black hover:bg-zinc-200"
-              >
-                <Plus className="h-5 w-5" />
-                {isSaving
-                  ? 'Dodawanie...'
-                  : addsSummary
-                    ? 'Dodaj streszczenie'
-                    : 'Dodaj do biblioteki'}
-              </Button>
             </div>
-          )}
+          </div>
         </div>
       </DialogContent>
     </Dialog>

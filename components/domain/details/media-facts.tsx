@@ -1,8 +1,6 @@
-import { MediaType } from '@prisma/client';
-
 import { type BookData } from '@/core/book-data';
 import { isSeriesFinished } from '@/core/series';
-import { UnifiedMediaDetails } from '@/core/types/media';
+import { UnifiedMediaDetails, UnifiedMediaItem } from '@/core/types/media';
 
 import { Fact, FactList } from './fact-list';
 
@@ -36,9 +34,8 @@ function buildBookFacts({ publisher, translators = [] }: BookData): Fact[] {
   return facts;
 }
 
-function buildFacts(type: MediaType, details: UnifiedMediaDetails): Fact[] {
-  const { directors, runtime, status, nextEpisode, creators, studio, publisher, stores, cycle } =
-    details;
+function buildFacts(type: UnifiedMediaItem['type'], details: UnifiedMediaDetails): Fact[] {
+  const { directors, status, nextEpisode, creators, studio, publisher, stores, cycle } = details;
   const facts: Fact[] = [];
 
   if (directors?.length) {
@@ -47,12 +44,6 @@ function buildFacts(type: MediaType, details: UnifiedMediaDetails): Fact[] {
       url: `https://www.themoviedb.org/person/${id}`,
     }));
     facts.push({ label: 'Reżyseria', value: <LinkList links={links} /> });
-  }
-  if (type === 'MOVIE' && runtime) {
-    facts.push({
-      label: 'Czas trwania',
-      value: `${Math.floor(runtime / 60)} h ${runtime % 60} min`,
-    });
   }
   if (type === 'SERIES' && status) {
     facts.push({
@@ -84,15 +75,17 @@ function buildFacts(type: MediaType, details: UnifiedMediaDetails): Fact[] {
 }
 
 interface MediaFactsProps {
-  type: MediaType;
+  item: UnifiedMediaItem;
   details: UnifiedMediaDetails | null;
   bookData: BookData | null; // tylko dla ksiazek
 }
 
-export function MediaFacts({ type, details, bookData }: MediaFactsProps) {
+export function MediaFacts({ item, details, bookData }: MediaFactsProps) {
+  const platforms: string[] = (item.type === 'GAME' && item.metadata.platforms) || [];
   const facts = [
     ...(bookData ? buildBookFacts(bookData) : []),
-    ...(details ? buildFacts(type, details) : []),
+    ...(details ? buildFacts(item.type, details) : []),
+    ...(platforms.length > 0 ? [{ label: 'Platformy', value: platforms.join(', ') }] : []),
   ];
 
   return <FactList facts={facts} />;

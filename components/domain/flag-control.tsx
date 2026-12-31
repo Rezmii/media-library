@@ -3,9 +3,8 @@
 import { useState } from 'react';
 
 import { toggleFlagAction } from '@/actions/media-actions';
-import { toast } from 'sonner';
-
 import type { FlagDef } from '@/config/flags';
+import { toast } from 'sonner';
 
 import { cn } from '@/lib/utils';
 
@@ -74,10 +73,10 @@ export function FlagControl({ itemId, type, def, initialActive, mode }: FlagCont
         title={description}
         aria-pressed={active}
         className={cn(
-          'flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium transition-all',
+          'flex h-8 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-all',
           active
             ? TYPE_CHIP_ACTIVE[type] || 'border-emerald-500/50 bg-emerald-950/40 text-emerald-300'
-            : 'border-zinc-700 bg-zinc-900/40 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
+            : 'border-zinc-700 bg-zinc-900/40 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
         )}
       >
         <Icon className="h-4 w-4" />

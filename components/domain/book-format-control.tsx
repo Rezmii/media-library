@@ -3,9 +3,8 @@
 import { useState } from 'react';
 
 import { setBookFormatAction } from '@/actions/media-actions';
-import { toast } from 'sonner';
-
 import { BOOK_FORMATS } from '@/config/flags';
+import { toast } from 'sonner';
 
 import type { BookFormat } from '@/core/book-format';
 
@@ -19,7 +18,12 @@ interface BookFormatControlProps {
 }
 
 // Papier albo ebook: wybor jednego odznacza drugi, ponowny klik czysci oznaczenie.
-export function BookFormatControl({ itemId, initialFormat, mode, onSaved }: BookFormatControlProps) {
+export function BookFormatControl({
+  itemId,
+  initialFormat,
+  mode,
+  onSaved,
+}: BookFormatControlProps) {
   const [format, setFormat] = useState<BookFormat | null>(initialFormat);
   const [pending, setPending] = useState(false);
 
@@ -62,10 +66,10 @@ export function BookFormatControl({ itemId, initialFormat, mode, onSaved }: Book
             title={description}
             aria-pressed={format === key}
             className={cn(
-              'flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium transition-all',
+              'flex h-8 items-center gap-2 rounded-lg border px-3 text-sm font-medium transition-all',
               format === key
                 ? 'border-amber-500/50 bg-amber-950/40 text-amber-300'
-                : 'border-zinc-700 bg-zinc-900/40 text-zinc-500 hover:border-zinc-600 hover:text-zinc-300'
+                : 'border-zinc-700 bg-zinc-900/40 text-zinc-400 hover:border-zinc-600 hover:text-zinc-200'
             )}
           >
             <Icon className="h-4 w-4" aria-hidden="true" />

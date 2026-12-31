@@ -20,9 +20,14 @@ import {
 interface StatusSelectorProps {
   id: string;
   currentStatus: Status;
+  className?: string;
 }
 
-export function StatusSelector({ id, currentStatus: statusFromProps }: StatusSelectorProps) {
+export function StatusSelector({
+  id,
+  currentStatus: statusFromProps,
+  className,
+}: StatusSelectorProps) {
   const [isUpdating, setIsUpdating] = useState(false);
 
   // Lokalna kopia statusu: po udanej zmianie pokazujemy nowy od razu, nawet gdy
@@ -68,7 +73,8 @@ export function StatusSelector({ id, currentStatus: statusFromProps }: StatusSel
           size="sm"
           className={cn(
             'h-7 gap-1.5 border border-white/10 bg-black/60 px-2 text-xs font-semibold shadow-sm backdrop-blur-md transition-all hover:bg-black/80',
-            statusConfig[currentStatus].color
+            statusConfig[currentStatus].color,
+            className
           )}
           disabled={isUpdating}
           onClick={(e) => e.stopPropagation()}
