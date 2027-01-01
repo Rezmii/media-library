@@ -4,6 +4,7 @@
 import { MediaType } from '@prisma/client';
 
 import { mapDatabaseItemToUnified } from '@/core/mappers/media-mapper';
+import { shelfOf } from '@/core/shelf';
 import { RelatedTitles, SeriesPart, UnifiedMediaDetails } from '@/core/types/media';
 
 import { mdblistClient } from '@/lib/api-clients/mdblist';
@@ -35,14 +36,23 @@ async function buildRelated(
 ): Promise<RelatedTitles | undefined> {
   if (parts.length < 2) return undefined;
 
-  const libraryKeys = await mediaRepository.getLibraryKeys({ ownedOnly: true });
+  // Rekordy z bazy dla czesci serii: okno otwarte z serii pokaze wpis z biblioteki, a nie
+  // przycisk "Dodaj". Pozycja z samej listy "Do sprawdzenia" nie liczy sie jako "Masz".
+  const byKey = await mediaRepository.getByLibraryKeys(
+    parts.map((part) => `${type}:${part.externalId}`)
+  );
   return {
     name,
-    items: parts.map((part) => ({
-      ...part,
-      owned: libraryKeys.has(`${type}:${part.externalId}`),
-      current: part.externalId === currentId,
-    })),
+    items: parts.map((part) => {
+      const dbItem = byKey.get(`${type}:${part.externalId}`);
+      const libraryItem = dbItem ? mapDatabaseItemToUnified(dbItem) : undefined;
+      return {
+        ...part,
+        owned: !!libraryItem && shelfOf(libraryItem) !== 'wishlist',
+        current: part.externalId === currentId,
+        libraryItem,
+      };
+    }),
   };
 }
 

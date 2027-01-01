@@ -61,7 +61,7 @@ export interface SeriesPart {
 
 export interface RelatedTitles {
   name: string;
-  items: (SeriesPart & { owned: boolean; current: boolean })[];
+  items: (SeriesPart & { owned: boolean; current: boolean; libraryItem?: UnifiedMediaItem })[];
 }
 
 // Oceny krytykow w skali 0-100.
